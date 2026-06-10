@@ -1,0 +1,22 @@
+{
+    "name": "studioimpres/avada-mcp",
+    "description": "Exposes Avada / Fusion Builder element functionality as MCP tools so an AI agent can build pages.",
+    "type": "wordpress-plugin",
+    "license": "MIT",
+    "keywords": ["wordpress", "avada", "fusion-builder", "mcp", "ai", "model-context-protocol"],
+    "require": {
+        "php": ">=7.4"
+    },
+    "require-dev": {
+        "squizlabs/php_codesniffer": "^3.9"
+    },
+    "autoload": {
+        "psr-4": {
+            "AvadaMcp\\": "src/"
+        }
+    },
+    "config": {
+        "optimize-autoloader": true,
+        "sort-packages": true
+    }
+}
