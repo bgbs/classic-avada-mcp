@@ -83,6 +83,8 @@ local testing.
 | `update_page` | Update an existing page's title, status and/or content (replace or append). |
 | `list_pages` | List pages (id, title, status, builder flag, URLs) to discover ids. |
 | `get_page` | Read a page and return its content parsed back into the JSON element tree. |
+| `add_media` | Upload a file to the media library from a URL or server path; returns attachment id + URL. |
+| `list_media` | List media library items (id, title, URL, mime, date) with search/type filters. |
 
 > **Layout tip:** Avada containers are flex layouts, so each `fusion_builder_row`
 > becomes a flex *item*. Put **one** `fusion_builder_row` per container holding all

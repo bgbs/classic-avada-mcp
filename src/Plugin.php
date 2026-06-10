@@ -8,10 +8,12 @@ use AvadaMcp\Avada\ShortcodeParser;
 use AvadaMcp\Mcp\Server;
 use AvadaMcp\Mcp\ToolRegistry;
 use AvadaMcp\Rest\McpController;
+use AvadaMcp\Tools\AddMediaTool;
 use AvadaMcp\Tools\CreatePageTool;
 use AvadaMcp\Tools\GetElementSchemaTool;
 use AvadaMcp\Tools\GetPageTool;
 use AvadaMcp\Tools\ListElementsTool;
+use AvadaMcp\Tools\ListMediaTool;
 use AvadaMcp\Tools\ListPagesTool;
 use AvadaMcp\Tools\UpdatePageTool;
 
@@ -71,6 +73,8 @@ final class Plugin {
 		$this->tools->add( new UpdatePageTool( $this->catalog ) );
 		$this->tools->add( new ListPagesTool() );
 		$this->tools->add( new GetPageTool( new ShortcodeParser( $this->catalog ) ) );
+		$this->tools->add( new AddMediaTool() );
+		$this->tools->add( new ListMediaTool() );
 
 		/**
 		 * Allow third parties to register additional MCP tools.
