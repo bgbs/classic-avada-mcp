@@ -4,12 +4,16 @@ declare( strict_types=1 );
 namespace AvadaMcp;
 
 use AvadaMcp\Avada\ElementCatalog;
+use AvadaMcp\Avada\ShortcodeParser;
 use AvadaMcp\Mcp\Server;
 use AvadaMcp\Mcp\ToolRegistry;
 use AvadaMcp\Rest\McpController;
 use AvadaMcp\Tools\CreatePageTool;
 use AvadaMcp\Tools\GetElementSchemaTool;
+use AvadaMcp\Tools\GetPageTool;
 use AvadaMcp\Tools\ListElementsTool;
+use AvadaMcp\Tools\ListPagesTool;
+use AvadaMcp\Tools\UpdatePageTool;
 
 /**
  * Main plugin container. Wires the MCP server, tools and REST endpoint together.
@@ -64,6 +68,9 @@ final class Plugin {
 		$this->tools->add( new ListElementsTool( $this->catalog ) );
 		$this->tools->add( new GetElementSchemaTool( $this->catalog ) );
 		$this->tools->add( new CreatePageTool( $this->catalog ) );
+		$this->tools->add( new UpdatePageTool( $this->catalog ) );
+		$this->tools->add( new ListPagesTool() );
+		$this->tools->add( new GetPageTool( new ShortcodeParser( $this->catalog ) ) );
 
 		/**
 		 * Allow third parties to register additional MCP tools.

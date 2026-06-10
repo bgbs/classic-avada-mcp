@@ -80,8 +80,16 @@ local testing.
 | `list_elements` | List available elements (name, label, description, param count). |
 | `get_element_schema` | Full parameter schema for one element (types, defaults, options). |
 | `create_page` | Create a page from a JSON element tree, serialised to shortcodes. |
+| `update_page` | Update an existing page's title, status and/or content (replace or append). |
+| `list_pages` | List pages (id, title, status, builder flag, URLs) to discover ids. |
+| `get_page` | Read a page and return its content parsed back into the JSON element tree. |
 
-### `create_page` tree shape
+> **Layout tip:** Avada containers are flex layouts, so each `fusion_builder_row`
+> becomes a flex *item*. Put **one** `fusion_builder_row` per container holding all
+> of that section's columns — multiple rows in one container render side-by-side
+> rather than stacked.
+
+### `create_page` / `update_page` tree shape
 
 ```jsonc
 {
