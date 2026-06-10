@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name:       Avada MCP
- * Plugin URI:        https://github.com/studioimpres/avada-mcp
+ * Plugin URI:        https://github.com/gerardaskes2/avada-mcp
  * Description:       Exposes Avada / Fusion Builder element functionality as MCP tools over a REST endpoint, so an AI agent can build pages.
  * Version:           0.2.0
  * Requires at least: 6.0

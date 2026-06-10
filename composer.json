@@ -1,5 +1,5 @@
 {
-    "name": "studioimpres/avada-mcp",
+    "name": "gerardaskes2/avada-mcp",
     "description": "Exposes Avada / Fusion Builder element functionality as MCP tools so an AI agent can build pages.",
     "type": "wordpress-plugin",
     "license": "MIT",
