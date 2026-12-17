@@ -1,56 +1,43 @@
 <?php
 /**
- * Plugin Name:       Avada MCP
- * Plugin URI:        https://github.com/gerardaskes2/avada-mcp
- * Description:       Exposes Avada / Fusion Builder element functionality as MCP tools over a REST endpoint, so an AI agent can build pages.
- * Version:           0.3.0
- * Requires at least: 6.0
- * Requires PHP:      7.4
- * Author:            studioimpres
+ * Plugin Name:       Classic Avada MCP
+ * Plugin URI:        https://github.com/bgbs/classic-avada-mcp
+ * Description:       Read-only Avada framework discovery through the WordPress Abilities API and MCP Adapter (development preview).
+ * Version:           0.4.0-alpha.1
+ * Requires at least: 6.9
+ * Requires PHP:      8.1
+ * Requires Plugins:  mcp-adapter
+ * Author:            studioimpres, Classic Avada MCP contributors
  * License:           MIT
  * Text Domain:       avada-mcp
- *
- * @package AvadaMcp
  */
 
-declare( strict_types=1 );
-
+declare(strict_types=1);
 namespace AvadaMcp;
 
-if ( ! defined( 'ABSPATH' ) ) {
-	exit;
+if (!defined('ABSPATH')) {
+    exit;
 }
 
-define( 'AVADA_MCP_VERSION', '0.3.0' );
-define( 'AVADA_MCP_FILE', __FILE__ );
-define( 'AVADA_MCP_DIR', plugin_dir_path( __FILE__ ) );
+define('AVADA_MCP_VERSION', '0.4.0-alpha.1');
+define('AVADA_MCP_FILE', __FILE__);
+define('AVADA_MCP_DIR', plugin_dir_path(__FILE__));
 
-// Composer autoloader (preferred) with a lightweight fallback so the plugin
-// still loads if `composer install` has not been run yet.
-$avada_mcp_autoload = __DIR__ . '/vendor/autoload.php';
-if ( is_readable( $avada_mcp_autoload ) ) {
-	require $avada_mcp_autoload;
+$autoload = __DIR__ . '/vendor/autoload.php';
+if (is_readable($autoload)) {
+    require $autoload;
 } else {
-	spl_autoload_register(
-		static function ( $class ) {
-			$prefix = 'AvadaMcp\\';
-			if ( 0 !== strpos( $class, $prefix ) ) {
-				return;
-			}
-			$relative = substr( $class, strlen( $prefix ) );
-			$path     = __DIR__ . '/src/' . str_replace( '\\', '/', $relative ) . '.php';
-			if ( is_readable( $path ) ) {
-				require $path;
-			}
-		}
-	);
+    spl_autoload_register(static function ($class) {
+        $prefix = 'AvadaMcp\\';
+        if (0 !== strpos($class, $prefix)) {
+            return;
+        }
+        $path = __DIR__ . '/src/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+        if (is_readable($path)) {
+            require $path;
+        }
+    });
 }
 
-register_activation_hook( __FILE__, [ Plugin::class, 'activate' ] );
-
-add_action(
-	'plugins_loaded',
-	static function () {
-		Plugin::instance()->boot();
-	}
-);
+// Register hooks before either the adapter or the abilities registry initializes.
+Plugin::instance()->boot();

@@ -1,4 +1,8 @@
-# Avada MCP
+# Classic Avada MCP
+
+> **Development branch: 0.4.0-alpha.1.** This experimental preview uses the official WordPress MCP Adapter and four read-only discovery abilities. The original standalone endpoint and write tools are disabled. Do not install on production. See [development notes](docs/DEVELOPMENT.md) and [roadmap](docs/ROADMAP.md).
+
+## Upstream v0.3.0 documentation (historical; not applicable to this alpha)
 
 Exposes [Avada](https://avada.com/) / Fusion Builder element functionality as
 [Model Context Protocol](https://modelcontextprotocol.io/) tools, so an AI agent

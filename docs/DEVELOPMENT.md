@@ -1,0 +1,39 @@
+# 0.4.0-alpha.1: read-only foundation
+
+This branch is an experimental development preview, not a production release. The original MIT-licensed v0.3.0 implementation is retained in Git history and its existing source files, but the old REST server and its bearer-token authentication are deliberately not bootstrapped. Existing write tools, page/media tools and third-party legacy registration hooks are not available in this alpha.
+
+## Dependencies
+
+- WordPress 6.9+; PHP 8.1+ (proposed minimum for this branch).
+- Official WordPress MCP Adapter installed separately.
+- Initial targets: Classic Avada 7.17.2, Builder 3.17.2, Core 5.17.2. These exact versions are not yet runtime-certified.
+- Licensed staging installation; never commit vendor code, purchase codes, application passwords or site content.
+
+## Installation for development testing only
+
+Install the branch as a WordPress plugin alongside the official adapter and activate both on a disposable site. The proposed custom endpoint is /wp-json/mcp/classic-avada, registered via the adapter's mcp_adapter_init hook. The adapter's default server may also discover the public ability metadata, but all four executions require an authenticated administrator with manage_options. Application Passwords over HTTPS are appropriate for compatible clients; OAuth integration for ChatGPT web is not part of this alpha.
+
+Check context first. List tools and exercise both permission layers with an administrator, editor and anonymous request. Verify legacy /wp-json/avada-mcp/v1/rpc is absent. Test missing/inactive dependencies, theme child, multisite and REST registry readiness. No manual vendor lifecycle hooks are fired to populate element definitions: registry_ready=false is a legitimate unsupported-context signal until runtime initialization is mapped.
+
+## Abilities
+
+| WordPress ability | Purpose |
+| --- | --- |
+| classic-avada/get-context | Local dependency and target version report; never claims compatibility. |
+| classic-avada/list-elements | Filterable and paginated live element registry summary. |
+| classic-avada/get-element-schema | One element's metadata-only field summary. |
+| classic-avada/list-global-options | Filterable and paginated native Global Options schema summary. |
+
+The metadata summaries intentionally omit defaults, choice values, callbacks and saved settings; sensitive-looking field identifiers are excluded. This is conservative discovery, not a complete schema engine. Third-party registry labels are not treated as trusted instructions. The new code does not provide a database, filesystem, code execution, content mutation or media upload ability.
+
+## Tests
+
+Run `php tests/foundation.php` and `find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l` in a checkout. The foundation contract tests use synthetic WordPress/Avada stubs. They check registration, permission policy, absence of legacy boot, dependency reporting, pagination and metadata filtering. They do not certify WordPress, Avada or MCP transport integration.
+
+## References
+
+- [WordPress Abilities API](https://developer.wordpress.org/apis/abilities-api/)
+- [WordPress MCP Adapter](https://github.com/WordPress/mcp-adapter)
+- [Adapter transport permissions](https://github.com/WordPress/mcp-adapter/blob/trunk/docs/guides/transport-permissions.md)
+
+See [ROADMAP.md](ROADMAP.md). Next: validate on a licensed installation, then implement the lossless parser and safe granular edits before re-enabling writes.
