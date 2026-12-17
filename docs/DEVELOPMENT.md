@@ -1,4 +1,4 @@
-# 0.4.0-alpha.1: read-only foundation
+# 0.4.0-alpha.2: read-only foundation and guarded previews
 
 This branch is an experimental development preview, not a production release. The original MIT-licensed v0.3.0 implementation is retained in Git history and its existing source files, but the old REST server and its bearer-token authentication are deliberately not bootstrapped. Existing write tools, page/media tools and third-party legacy registration hooks are not available in this alpha.
 
@@ -61,3 +61,7 @@ Page Options uses a reviewed 7.17.2 field allowlist and direct read of the nativ
 ## Expanded element previews
 
 The dedicated server now offers 14 abilities. Native attribute inspection and preview handle existing registered design fields on selected containers, rows, columns, title, text, button, image and separator elements. The live registry must identify each tag and parameter. Validation permits bounded color, dimension, numeric and enumerated values, including registered responsive variants. Shared/unknown ancestry is protected; no new arbitrary attributes or URLs/code are allowed. Text blocks now accept a narrow balanced rich-text subset without attributes, links, shortcode nesting or executable content. Page structure and attribute previews return signed receipts and revision/edit-lock preflight information. Receipts are not authorization or a database commit protocol. No write tools are registered.
+
+## Change gate and real-storage fixtures
+
+The fifteenth ability, `classic-avada/verify-change-receipt`, regenerates the validated proposal against current authorized source/metadata, checks its HMAC and operation digest, and reports revision/edit-lock and backup requirements. It never commits, creates a revision, or purges caches. WordPress revision support does not imply that Avada's entire _fusion array is revisioned; a future writer must explicitly preserve and restore it. CI additionally exercises actual WordPress posts, metadata, roles and the native ability layer against a synthetic registry, asserting no mutation and rejecting stale/tampered receipts. This is not licensed Avada runtime validation.

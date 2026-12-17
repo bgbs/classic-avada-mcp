@@ -20,6 +20,7 @@ final class AbilityRegistrar {
         'classic-avada/list-builder-objects',
         'classic-avada/inspect-element-attributes',
         'classic-avada/preview-element-attributes',
+        'classic-avada/verify-change-receipt',
     ];
 
     public function register_hooks(): void {
@@ -48,6 +49,7 @@ final class AbilityRegistrar {
         $pageOptions = new PageOptions();
         $inventory = new BuilderInventory();
         $elementPreview = new ElementPreview();
+        $gate = new ChangeGate();
         $empty = ['type' => 'object', 'properties' => [], 'additionalProperties' => false, 'default' => []];
         $page = [
             'type' => 'object',
@@ -190,6 +192,21 @@ final class AbilityRegistrar {
                 ],
             ],'required'=>['page_id','source_hash','edits'],'additionalProperties'=>false],
             static fn($input)=>$elementPreview->preview($input));
+
+        $this->register(self::TOOLS[14], 'Revalidate a page change receipt',
+            'Verify a signed page preview receipt against the current authorized page and regenerate the exact proposal. Reports edit lock and backup requirements. Does not authorize or execute a write.',
+            ['type'=>'object','properties'=>[
+                'kind'=>['type'=>'string','enum'=>['page-structure','page-attributes','page-options']],
+                'page_id'=>['type'=>'integer','minimum'=>1],
+                'before_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                'after_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                'operations'=>['type'=>'array','minItems'=>1,'maxItems'=>20,'items'=>['type'=>'object','additionalProperties'=>true]],
+                'receipt'=>['type'=>'object','properties'=>[
+                    'signature'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                    'expires_at'=>['type'=>'integer','minimum'=>1],
+                ],'required'=>['signature','expires_at'],'additionalProperties'=>false],
+            ],'required'=>['kind','page_id','before_hash','after_hash','operations','receipt'],'additionalProperties'=>false],
+            static fn($input)=>$gate->verify($input));
     }
 
     private function register(string $name, string $label, string $description, array $input, callable $execute): void {
@@ -220,7 +237,7 @@ final class AbilityRegistrar {
             'classic-avada',
             'Classic Avada MCP',
             'Read-only Classic Avada discovery (development preview).',
-            defined('AVADA_MCP_VERSION') ? AVADA_MCP_VERSION : '0.4.0-alpha.1',
+            defined('AVADA_MCP_VERSION') ? AVADA_MCP_VERSION : '0.4.0-alpha.2',
             [\WP\MCP\Transport\HttpTransport::class],
             \WP\MCP\Infrastructure\ErrorHandling\ErrorLogMcpErrorHandler::class,
             null,

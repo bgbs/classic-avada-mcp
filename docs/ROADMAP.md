@@ -87,3 +87,7 @@ Public CI uses synthetic fixtures; licensed runtime tests use a private test env
 2. Map element registration, specialized post types, settings, persistence and native validation.
 3. Start test harness and read-only runtime context, then adapter integration.
 4. Repair parser and serializer before enabling broader write capabilities.
+
+## Current development checkpoint
+
+The development branch implements read-only native MCP transport, lossless tokenization, constrained schema discovery, global design and Page Options previews, guarded element attributes and simple structural/rich-text previews, specialized object discovery, signed receipts and revalidation. The pending release gates remain licensed Avada runtime validation, broader native field/element coverage, specialized builder settings and assignments, and actual race-safe persistence with backup/rollback and native cache hooks. No production write support is enabled.
