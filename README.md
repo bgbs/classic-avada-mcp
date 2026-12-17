@@ -1,6 +1,6 @@
 # Classic Avada MCP
 
-> **Development branch: 0.4.0-alpha.2.** This experimental preview uses the official WordPress MCP Adapter and 15 read-only discovery, preview and revalidation abilities. The original standalone endpoint and write tools are disabled. Do not install on production. See [development notes](docs/DEVELOPMENT.md) and [roadmap](docs/ROADMAP.md).
+> **Development branch: 0.4.0-alpha.3.** This experimental preview uses the official WordPress MCP Adapter and 24 read-only discovery, preview and revalidation abilities. The original standalone endpoint and write tools are disabled. Do not install on production. See [licensed staging setup](docs/STAGING.md), [development notes](docs/DEVELOPMENT.md) and [roadmap](docs/ROADMAP.md).
 
 ## Upstream v0.3.0 documentation (historical; not applicable to this alpha)
 

@@ -101,6 +101,15 @@ status, _, body = call("tools/call", {"name": "classic-avada-get-global-design",
 assert status >= 400 or "error" in body or body.get("result", {}).get("isError"), "Missing native theme should reject Global Design reads"
 status, _, body = call("tools/call", {"name": "classic-avada-list-builder-families", "arguments": {}})
 assert status == 200 and not body.get("result", {}).get("isError"), "Builder inventory should report missing registrations"
+for name, args in [
+    ("classic-avada-get-layout", {"layout_id": 0}),
+    ("classic-avada-list-layout-conditions", {}),
+    ("classic-avada-list-menus", {}),
+    ("classic-avada-get-builder-settings", {"family": "forms", "object_id": 1}),
+    ("classic-avada-inspect-builder-content", {"family": "forms", "object_id": 1}),
+]:
+    status, _, body = call("tools/call", {"name": name, "arguments": args})
+    assert status >= 400 or "error" in body or body.get("result", {}).get("isError"), f"Missing Classic runtime accepted by {name}"
 status, _, _ = request("/avada-mcp/v1/rpc", init, ADMIN)
 assert status == 404, "Legacy write-capable endpoint unexpectedly present"
 status, _, _ = request("/wp-abilities/v1/abilities/classic-avada/get-context", None, ADMIN)

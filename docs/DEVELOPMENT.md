@@ -1,4 +1,4 @@
-# 0.4.0-alpha.2: read-only foundation and guarded previews
+# 0.4.0-alpha.3: specialized builder previews
 
 This branch is an experimental development preview, not a production release. The original MIT-licensed v0.3.0 implementation is retained in Git history and its existing source files, but the old REST server and its bearer-token authentication are deliberately not bootstrapped. Existing write tools, page/media tools and third-party legacy registration hooks are not available in this alpha.
 
@@ -65,3 +65,7 @@ The dedicated server now offers 14 abilities. Native attribute inspection and pr
 ## Change gate and real-storage fixtures
 
 The fifteenth ability, `classic-avada/verify-change-receipt`, regenerates the validated proposal against current authorized source/metadata, checks its HMAC and operation digest, and reports revision/edit-lock and backup requirements. It never commits, creates a revision, or purges caches. WordPress revision support does not imply that Avada's entire _fusion array is revisioned; a future writer must explicitly preserve and restore it. CI additionally exercises actual WordPress posts, metadata, roles and the native ability layer against a synthetic registry, asserting no mutation and rejecting stale/tampered receipts. This is not licensed Avada runtime validation.
+
+## Specialized builder services
+
+Nine new abilities expose the native Layout Builder registry (including separately stored Global Layout), its registered condition catalog and guarded assignment/condition previews; classic navigation menu hierarchy, selected Avada metadata and top-level reusable Mega Menu assignment previews; reviewed Form and Off Canvas stored settings and scalar design/trigger previews; and structure-only inspection for specialized objects including registered Post Cards. Layout slots are verified by native taxonomy and targets must be published and authorized. Child-condition additions, effective page resolution, complete form field schema/validation and notification management, arbitrary menu edits, and structured Off Canvas condition editing are not supported. Form submission records, recipient/message values, integration URLs and headers are never returned. All previews are non-persistent. Public integration tests use synthetic native-shaped APIs with real WordPress storage; licensed runtime checks remain mandatory.

@@ -37,3 +37,21 @@ jobs:
         run: php tests/page-options.php
       - name: Run expanded attribute preview tests
         run: php tests/attribute-editor.php
+  package-preview:
+    needs: php
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package only integration plugin (no vendor code)
+        run: |
+          mkdir -p dist/classic-avada-mcp
+          cp avada-mcp.php composer.json LICENSE README.md dist/classic-avada-mcp/
+          cp -R src docs dist/classic-avada-mcp/
+          (cd dist && zip -qr classic-avada-mcp-alpha.zip classic-avada-mcp)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: classic-avada-mcp-staging-preview
+          path: dist/classic-avada-mcp-alpha.zip
+          retention-days: 14

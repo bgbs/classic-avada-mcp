@@ -18,3 +18,5 @@ python3 -I tests/integration/mcp_http_test.py
 # Exercise preview implementations against real WP posts and metadata with a
 # synthetic, explicitly non-vendor registry in this disposable environment.
 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/preview-fixture.php"
+
+wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/specialized-fixture.php"
