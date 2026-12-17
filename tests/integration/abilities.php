@@ -1,5 +1,5 @@
 <?php
-declare(strict_types=1);
+// WP-CLI eval-file evaluates this fixture in its own bootstrap scope.
 
 function integration_check(bool $ok, string $message): void {
     if (!$ok) {
