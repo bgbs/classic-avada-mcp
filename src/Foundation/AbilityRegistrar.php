@@ -18,6 +18,8 @@ final class AbilityRegistrar {
         'classic-avada/preview-page-options',
         'classic-avada/list-builder-families',
         'classic-avada/list-builder-objects',
+        'classic-avada/inspect-element-attributes',
+        'classic-avada/preview-element-attributes',
     ];
 
     public function register_hooks(): void {
@@ -45,6 +47,7 @@ final class AbilityRegistrar {
         $pagePreview = new PagePreview();
         $pageOptions = new PageOptions();
         $inventory = new BuilderInventory();
+        $elementPreview = new ElementPreview();
         $empty = ['type' => 'object', 'properties' => [], 'additionalProperties' => false, 'default' => []];
         $page = [
             'type' => 'object',
@@ -109,13 +112,13 @@ final class AbilityRegistrar {
             static fn($input)=>$pagePreview->inspect($input));
 
         $this->register(self::TOOLS[7], 'Preview page edits',
-            'Preview insert, update, move, duplicate or remove of registered simple title/text leaves only. Use offsets and hash from inspect-page; no site writes. Complex, shared or mixed-markup layouts are refused.',
+            'Preview insert, update, replace_text, move, duplicate or remove of registered simple title/text leaves only. Use offsets and hash from inspect-page; no site writes. Text blocks support a narrow balanced rich-text subset; shared or ambiguous layouts are refused.',
             ['type'=>'object','properties'=>[
                 'page_id'=>['type'=>'integer','minimum'=>1],
                 'source_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
                 'operations'=>['type'=>'array','minItems'=>1,'maxItems'=>20,'items'=>[
                     'type'=>'object','properties'=>[
-                        'op'=>['type'=>'string','enum'=>['insert','update','move','duplicate','remove']],
+                        'op'=>['type'=>'string','enum'=>['insert','update','replace_text','move','duplicate','remove']],
                         'target'=>['type'=>'integer','minimum'=>0,'maximum'=>2000000],
                         'column'=>['type'=>'integer','minimum'=>0,'maximum'=>2000000],
                         'before'=>['type'=>'integer','minimum'=>0,'maximum'=>2000000],
@@ -164,6 +167,29 @@ final class AbilityRegistrar {
                 'limit'=>['type'=>'integer','minimum'=>1,'maximum'=>50],
             ],'required'=>['family'],'additionalProperties'=>false],
             static fn($input)=>$inventory->listing($input['family'],$input['offset']??0,$input['limit']??25));
+
+        $this->register(self::TOOLS[12], 'Inspect existing element design attributes',
+            'Inspect supported existing attributes on a registered native container, row, column or common design element. Use an original offset from inspect-page. No source rewriting.',
+            ['type'=>'object','properties'=>[
+                'page_id'=>['type'=>'integer','minimum'=>1],
+                'offset'=>['type'=>'integer','minimum'=>0,'maximum'=>2000000],
+            ],'required'=>['page_id','offset'],'additionalProperties'=>false],
+            static fn($input)=>$elementPreview->inspect($input));
+
+        $this->register(self::TOOLS[13], 'Preview existing element design attribute changes',
+            'Preview a batch of existing native design attribute changes, including supported responsive variants. Validates live schema hints, values and exact byte offsets. No persistence.',
+            ['type'=>'object','properties'=>[
+                'page_id'=>['type'=>'integer','minimum'=>1],
+                'source_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                'edits'=>['type'=>'array','minItems'=>1,'maxItems'=>20,'items'=>[
+                    'type'=>'object','properties'=>[
+                        'offset'=>['type'=>'integer','minimum'=>0,'maximum'=>2000000],
+                        'attribute'=>['type'=>'string','pattern'=>'^[a-zA-Z0-9_-]{1,160}$'],
+                        'value'=>['type'=>'string','maxLength'=>160],
+                    ],'required'=>['offset','attribute','value'],'additionalProperties'=>false],
+                ],
+            ],'required'=>['page_id','source_hash','edits'],'additionalProperties'=>false],
+            static fn($input)=>$elementPreview->preview($input));
     }
 
     private function register(string $name, string $label, string $description, array $input, callable $execute): void {

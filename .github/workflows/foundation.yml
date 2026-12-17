@@ -35,3 +35,5 @@ jobs:
         run: php tests/structural.php
       - name: Run page options and builder inventory tests
         run: php tests/page-options.php
+      - name: Run expanded attribute preview tests
+        run: php tests/attribute-editor.php

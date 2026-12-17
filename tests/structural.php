@@ -2,6 +2,7 @@
 declare(strict_types=1);
 use AvadaMcp\Avada\StructuralEditor;
 require __DIR__.'/../src/Avada/LosslessDocument.php';
+require __DIR__.'/../src/Avada/RichText.php';
 require __DIR__.'/../src/Avada/StructuralEditor.php';
 function check(bool $ok,string $msg):void{if(!$ok){throw new RuntimeException($msg);}}
 function rejected(callable $f,string $msg):void{try{$f();}catch(RuntimeException|InvalidArgumentException $e){return;}throw new RuntimeException($msg);}
@@ -46,4 +47,13 @@ foreach([
 }
 $e=new StructuralEditor($source,['fusion_text'],[]);
 rejected(fn()=>$e->preview($e->inspect()['source_hash'],[['op'=>'remove','target'=>$aa]]),'Unregistered leaf edited.');
+$rich='<p>Hello <strong>world</strong></p>';
+$replacement=$editor->preview($hash,[['op'=>'replace_text','target'=>$bb,'text'=>$rich]]);
+check($replacement['source']===str_replace('Plain text',$rich,$source),'Rich text replacement failed.');
+$richsource=$replacement['source'];$richEditor=new StructuralEditor($richsource,['fusion_title','fusion_text'],['2','3']);
+$richMoved=$richEditor->preview($richEditor->inspect()['source_hash'],[['op'=>'move','target'=>strpos($richsource,'[fusion_text]'),'column'=>strpos($richsource,$col,$one+1)]]);
+check(str_contains($richMoved['source'],$rich),'Approved rich text did not survive move.');
+foreach(['<script>x</script>','<strong onclick="bad">X</strong>','<b><i>x</b></i>','[fusion_text]x','<a href="https://example.test">X</a>'] as $bad){
+    rejected(fn()=>$editor->preview($hash,[['op'=>'replace_text','target'=>$bb,'text'=>$bad]]),'Unsafe rich text accepted.');
+}
 echo "Granular structural preview tests passed.\n";

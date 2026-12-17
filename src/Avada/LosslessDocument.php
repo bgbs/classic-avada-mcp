@@ -344,6 +344,17 @@ final class LosslessDocument {
         return $out;
     }
 
+    /** Read exact attribute value spans on an approved original token. */
+    public function attribute_spans(int $offset):array {
+        if(!$this->is_editable()){throw new RuntimeException('Ambiguous document.');}
+        foreach($this->tokens as $token){
+            if($token['start']===$offset&&($token['targetable']??false)&&in_array($token['kind'],['open','single'],true)){
+                return $this->attributes($token);
+            }
+        }
+        throw new RuntimeException('Unapproved element offset.');
+    }
+
     /**
      * Preview a batch of existing-attribute value replacements against the
      * original document hash. No insertion, deletion, normalization or save.

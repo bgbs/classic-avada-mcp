@@ -86,6 +86,7 @@ final class StructuralEditor {
                 'move','duplicate'=>['op','target','column','before'],
                 'remove'=>['op','target'],
                 'update'=>['op','target','attribute','value'],
+                'replace_text'=>['op','target','text'],
                 default=>throw new InvalidArgumentException('Unknown operation.'),
             };
             if(array_diff(array_keys($op),$keys)!==[]){throw new InvalidArgumentException('Unexpected operation field.');}
@@ -98,13 +99,19 @@ final class StructuralEditor {
             }
             if($kind==='insert'){
                 $tag=$op['element']??null;$text=$op['text']??null;$size=$op['size']??null;
-                if(!is_string($tag)||!in_array($tag,['fusion_title','fusion_text'],true)||!isset($this->map[$tag])||!$this->plain($text)){
-                    throw new InvalidArgumentException('Insert requires registered simple title/text and plain text.');
+                if(!is_string($tag)||!in_array($tag,['fusion_title','fusion_text'],true)||!isset($this->map[$tag])||!$this->valid_text($tag,$text)){
+                    throw new InvalidArgumentException('Insert requires registered title/text and approved content.');
                 }
                 if($size!==null&&($tag!=='fusion_title'||!is_string($size)||!in_array($size,$this->sizes,true))){throw new InvalidArgumentException('Unsupported title size.');}
                 $raw='['.$tag.($size!==null?' size="'.$size.'"':'').']'.$text.'[/'.$tag.']';
                 $patches[]=['start'=>$anchor,'end'=>$anchor,'replacement'=>$raw];
                 $changes[]=['op'=>$kind,'at'=>$anchor,'after'=>$raw];
+            } elseif($kind==='replace_text'){
+                $text=$op['text']??null;
+                if(!$this->valid_text($leaf['tag'],$text)){throw new InvalidArgumentException('Unsupported replacement text or markup.');}
+                $token=$this->tokens[$target];$close=$this->tokens[$token['pair']];
+                $patches[]=['start'=>$token['end'],'end'=>$close['start'],'replacement'=>$text];
+                $changes[]=['op'=>$kind,'at'=>$token['start'],'before'=>$leaf['text'],'after'=>$text];
             } elseif($kind==='update'){
                 $attribute=$op['attribute']??null;$value=$op['value']??null;
                 if($leaf['tag']!=='fusion_title'||$attribute!=='size'||!is_string($value)||!in_array($value,$this->sizes,true)){
@@ -143,6 +150,10 @@ final class StructuralEditor {
     private function node($offset):int {
         if(!is_int($offset)||!array_key_exists($offset,$this->offsets)){throw new InvalidArgumentException('Unknown original node offset.');}
         return $this->offsets[$offset];
+    }
+
+    private function valid_text(string $tag,$text):bool {
+        return $this->plain($text)||($tag==='fusion_text'&&RichText::valid($text));
     }
 
     private function plain($text):bool {
@@ -218,7 +229,7 @@ final class StructuralEditor {
         }
         $close=$this->tokens[$t['pair']];
         $text=substr($this->source,$t['end'],$close['start']-$t['end']);
-        if(!$this->plain($text)){throw new RuntimeException('Leaf has markup, nesting or unsupported text.');}
+        if(!$this->valid_text($t['tag'],$text)){throw new RuntimeException('Leaf has unapproved markup, nesting or unsupported text.');}
         return ['tag'=>$t['tag'],'start'=>$t['start'],'end'=>$close['end'],
             'raw'=>substr($this->source,$t['start'],$close['end']-$t['start']),'text'=>$text,'attributes'=>$attributes];
     }
