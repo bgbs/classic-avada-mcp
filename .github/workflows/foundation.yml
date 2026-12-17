@@ -27,3 +27,5 @@ jobs:
         run: find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l
       - name: Run isolated foundation tests
         run: php tests/foundation.php
+      - name: Run lossless shortcode regression tests
+        run: php tests/lossless.php

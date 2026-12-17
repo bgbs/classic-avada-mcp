@@ -41,3 +41,7 @@ See [ROADMAP.md](ROADMAP.md). Next: validate on a licensed installation, then im
 ## Real runtime integration suite
 
 The GitHub Actions WordPress MCP integration workflow installs actual WordPress 6.9 and 7.2 in disposable MySQL-backed environments with official MCP Adapter v0.7.4 (pinned release ZIP). It exercises native ability registration and execution, schema rejection, anonymous/editor denial, application-password authentication, the HTTP MCP initialize/session/list/call sequence, and absent legacy endpoint. No commercial Avada packages are included in public CI; the suite verifies missing-dependency behavior. Licensed Avada staging compatibility is a separate gate.
+
+## Lossless shortcode engine
+
+See [LOSSLESS-PARSER.md](LOSSLESS-PARSER.md). The independent parser and preview editor preserve original bytes and reject uncertain structure. Run `php tests/lossless.php`. It remains internal; no MCP write operations have been enabled.
