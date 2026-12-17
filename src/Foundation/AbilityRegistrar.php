@@ -12,6 +12,8 @@ final class AbilityRegistrar {
         'classic-avada/list-global-options',
         'classic-avada/get-global-design',
         'classic-avada/preview-global-design',
+        'classic-avada/inspect-page',
+        'classic-avada/preview-page',
     ];
 
     public function register_hooks(): void {
@@ -36,6 +38,7 @@ final class AbilityRegistrar {
         $inspector = new RegistryInspector();
         $context = new RuntimeContext();
         $design = new GlobalDesign();
+        $pagePreview = new PagePreview();
         $empty = ['type' => 'object', 'properties' => [], 'additionalProperties' => false, 'default' => []];
         $page = [
             'type' => 'object',
@@ -89,6 +92,36 @@ final class AbilityRegistrar {
                 ]],
             ],'required'=>['snapshot','changes'],'additionalProperties'=>false],
             static fn($input)=>$design->preview($input['snapshot'],$input['changes']));
+
+        $this->register(self::TOOLS[6], 'Inspect active Avada page',
+            'Read a paginated byte-offset layout index, document hash, and eligibility for simple title/text previews. Requires an editable active-builder page; returns no full source.',
+            ['type'=>'object','properties'=>[
+                'page_id'=>['type'=>'integer','minimum'=>1],
+                'offset'=>['type'=>'integer','minimum'=>0,'maximum'=>20000],
+                'limit'=>['type'=>'integer','minimum'=>1,'maximum'=>100],
+            ],'required'=>['page_id'],'additionalProperties'=>false],
+            static fn($input)=>$pagePreview->inspect($input));
+
+        $this->register(self::TOOLS[7], 'Preview page edits',
+            'Preview insert, update, move, duplicate or remove of registered simple title/text leaves only. Use offsets and hash from inspect-page; no site writes. Complex, shared or mixed-markup layouts are refused.',
+            ['type'=>'object','properties'=>[
+                'page_id'=>['type'=>'integer','minimum'=>1],
+                'source_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                'operations'=>['type'=>'array','minItems'=>1,'maxItems'=>20,'items'=>[
+                    'type'=>'object','properties'=>[
+                        'op'=>['type'=>'string','enum'=>['insert','update','move','duplicate','remove']],
+                        'target'=>['type'=>'integer','minimum'=>0,'maximum'=>2000000],
+                        'column'=>['type'=>'integer','minimum'=>0,'maximum'=>2000000],
+                        'before'=>['type'=>'integer','minimum'=>0,'maximum'=>2000000],
+                        'element'=>['type'=>'string','enum'=>['fusion_title','fusion_text']],
+                        'text'=>['type'=>'string','maxLength'=>4096],
+                        'size'=>['type'=>'string','enum'=>['1','2','3','4','5','6']],
+                        'attribute'=>['type'=>'string','enum'=>['size']],
+                        'value'=>['type'=>'string','enum'=>['1','2','3','4','5','6']],
+                    ],'required'=>['op'],'additionalProperties'=>false],
+                ],
+            ],'required'=>['page_id','source_hash','operations'],'additionalProperties'=>false],
+            static fn($input)=>$pagePreview->preview($input));
     }
 
     private function register(string $name, string $label, string $description, array $input, callable $execute): void {

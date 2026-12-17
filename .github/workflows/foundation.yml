@@ -31,3 +31,5 @@ jobs:
         run: php tests/lossless.php
       - name: Run schema and global design contract tests
         run: php tests/design.php
+      - name: Run granular structural preview tests
+        run: php tests/structural.php

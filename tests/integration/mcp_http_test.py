@@ -68,6 +68,8 @@ assert names == {
     "classic-avada-list-global-options",
     "classic-avada-get-global-design",
     "classic-avada-preview-global-design",
+    "classic-avada-inspect-page",
+    "classic-avada-preview-page",
 }, f"Unexpected tool allowlist: {names}"
 status, _, body = call("tools/call", {"name": "classic-avada-get-context", "arguments": {}})
 assert status == 200 and "result" in body and not body["result"].get("isError"), f"Context failed: {status} {body}"
