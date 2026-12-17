@@ -41,6 +41,8 @@ require __DIR__ . '/../src/Foundation/SchemaProjection.php';
 require __DIR__ . '/../src/Foundation/GlobalDesign.php';
 require __DIR__ . '/../src/Foundation/RegistryInspector.php';
 require __DIR__ . '/../src/Foundation/PagePreview.php';
+require __DIR__ . '/../src/Foundation/PageOptions.php';
+require __DIR__ . '/../src/Foundation/BuilderInventory.php';
 require __DIR__ . '/../src/Foundation/AbilityRegistrar.php';
 require __DIR__ . '/../src/Plugin.php';
 

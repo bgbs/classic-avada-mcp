@@ -33,3 +33,5 @@ jobs:
         run: php tests/design.php
       - name: Run granular structural preview tests
         run: php tests/structural.php
+      - name: Run page options and builder inventory tests
+        run: php tests/page-options.php

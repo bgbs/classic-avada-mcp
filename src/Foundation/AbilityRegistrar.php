@@ -14,6 +14,10 @@ final class AbilityRegistrar {
         'classic-avada/preview-global-design',
         'classic-avada/inspect-page',
         'classic-avada/preview-page',
+        'classic-avada/get-page-options',
+        'classic-avada/preview-page-options',
+        'classic-avada/list-builder-families',
+        'classic-avada/list-builder-objects',
     ];
 
     public function register_hooks(): void {
@@ -39,6 +43,8 @@ final class AbilityRegistrar {
         $context = new RuntimeContext();
         $design = new GlobalDesign();
         $pagePreview = new PagePreview();
+        $pageOptions = new PageOptions();
+        $inventory = new BuilderInventory();
         $empty = ['type' => 'object', 'properties' => [], 'additionalProperties' => false, 'default' => []];
         $page = [
             'type' => 'object',
@@ -122,6 +128,42 @@ final class AbilityRegistrar {
                 ],
             ],'required'=>['page_id','source_hash','operations'],'additionalProperties'=>false],
             static fn($input)=>$pagePreview->preview($input));
+
+        $this->register(self::TOOLS[8], 'Read stored Page Options',
+            'Read selected Classic 7.17.2 page overrides (layout, header, footer, content, sidebar, title bar and SEO). Does not resolve template inheritance or run migration.',
+            ['type'=>'object','properties'=>[
+                'page_id'=>['type'=>'integer','minimum'=>1],
+                'ids'=>['type'=>'array','maxItems'=>32,'uniqueItems'=>true,'items'=>['type'=>'string','enum'=>PageOptions::ids()]],
+            ],'required'=>['page_id'],'additionalProperties'=>false],
+            static fn($input)=>$pageOptions->read($input['page_id'],$input['ids']??[]));
+
+        $this->register(self::TOOLS[9], 'Preview Page Options changes',
+            'Preview supported scalar overrides or remove an override with reset=true. Requires page snapshot. No persistence; layout assignments and effective rendering still need native verification.',
+            ['type'=>'object','properties'=>[
+                'page_id'=>['type'=>'integer','minimum'=>1],
+                'snapshot'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                'changes'=>['type'=>'array','minItems'=>1,'maxItems'=>20,'items'=>[
+                    'type'=>'object','properties'=>[
+                        'id'=>['type'=>'string','enum'=>PageOptions::ids()],
+                        'value'=>['type'=>'string','maxLength'=>2048],
+                        'reset'=>['type'=>'boolean'],
+                    ],'required'=>['id'],'additionalProperties'=>false,
+                ]],
+            ],'required'=>['page_id','snapshot','changes'],'additionalProperties'=>false],
+            static fn($input)=>$pageOptions->preview($input['page_id'],$input['snapshot'],$input['changes']));
+
+        $this->register(self::TOOLS[10], 'Discover specialized builders',
+            'Report registered native object families, including Layouts, Sections, Forms, Off Canvas, Library, Templates and Mega Menus; not a feature certification.',
+            $empty, static fn($input=null)=>$inventory->inspect());
+
+        $this->register(self::TOOLS[11], 'List specialized builder objects',
+            'List readable and editable native builder objects by family. Includes IDs, titles, statuses and verified taxonomy slugs; no form entries or content.',
+            ['type'=>'object','properties'=>[
+                'family'=>['type'=>'string','enum'=>BuilderInventory::families()],
+                'offset'=>['type'=>'integer','minimum'=>0,'maximum'=>100000],
+                'limit'=>['type'=>'integer','minimum'=>1,'maximum'=>50],
+            ],'required'=>['family'],'additionalProperties'=>false],
+            static fn($input)=>$inventory->listing($input['family'],$input['offset']??0,$input['limit']??25));
     }
 
     private function register(string $name, string $label, string $description, array $input, callable $execute): void {

@@ -70,6 +70,10 @@ assert names == {
     "classic-avada-preview-global-design",
     "classic-avada-inspect-page",
     "classic-avada-preview-page",
+    "classic-avada-get-page-options",
+    "classic-avada-preview-page-options",
+    "classic-avada-list-builder-families",
+    "classic-avada-list-builder-objects",
 }, f"Unexpected tool allowlist: {names}"
 status, _, body = call("tools/call", {"name": "classic-avada-get-context", "arguments": {}})
 assert status == 200 and "result" in body and not body["result"].get("isError"), f"Context failed: {status} {body}"
@@ -83,6 +87,8 @@ status, _, body = call("tools/call", {"name": "classic-avada-list-elements", "ar
 assert status >= 400 or "error" in body or body.get("result", {}).get("isError"), "Schema validation failed"
 status, _, body = call("tools/call", {"name": "classic-avada-get-global-design", "arguments": {"ids": ["primary_color"]}})
 assert status >= 400 or "error" in body or body.get("result", {}).get("isError"), "Missing native theme should reject Global Design reads"
+status, _, body = call("tools/call", {"name": "classic-avada-list-builder-families", "arguments": {}})
+assert status == 200 and not body.get("result", {}).get("isError"), "Builder inventory should report missing registrations"
 status, _, _ = request("/avada-mcp/v1/rpc", init, ADMIN)
 assert status == 404, "Legacy write-capable endpoint unexpectedly present"
 status, _, _ = request("/wp-abilities/v1/abilities/classic-avada/get-context", None, ADMIN)
