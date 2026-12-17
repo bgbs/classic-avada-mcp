@@ -8,7 +8,7 @@ final class BuilderInventory {
         'layouts'=>'fusion_tb_layout','layout_sections'=>'fusion_tb_section',
         'forms'=>'fusion_form','off_canvas'=>'awb_off_canvas',
         'library'=>'fusion_element','templates'=>'fusion_template',
-        'mega_menus'=>'fusion_element',
+        'mega_menus'=>'fusion_element','post_cards'=>'fusion_element',
     ];
 
     public static function families():array{return array_keys(self::FAMILIES);}
@@ -19,10 +19,9 @@ final class BuilderInventory {
         foreach(self::FAMILIES as $family=>$type){
             $ready=$active&&post_type_exists($type);
             if($family==='mega_menus'){$ready=$ready&&taxonomy_exists('element_category')&&is_object(get_term_by('slug','mega_menus','element_category'));}
+            if($family==='post_cards'){$ready=$ready&&taxonomy_exists('element_category')&&function_exists('fusion_is_post_card')&&is_object(get_term_by('name','post_cards','element_category'));}
             $rows[]=['family'=>$family,'post_type'=>$type,'registered'=>$ready,'write_supported'=>false];
         }
-        $rows[]=['family'=>'post_cards','post_type'=>'fusion_element','registered'=>$active&&post_type_exists('fusion_element')&&taxonomy_exists('element_category'),
-            'classification_verified'=>false,'write_supported'=>false];
         return ['classic_theme_active'=>$active,'families'=>$rows,'scope'=>'registration_only_not_feature_certification'];
     }
 
@@ -39,9 +38,17 @@ final class BuilderInventory {
             }
             $args['tax_query']=[['taxonomy'=>'element_category','field'=>'slug','terms'=>['mega_menus']]];
         }
+        if($family==='post_cards'){
+            $term=taxonomy_exists('element_category')?get_term_by('name','post_cards','element_category'):false;
+            if(!is_object($term)||!isset($term->term_id)||!function_exists('fusion_is_post_card')){
+                return new \WP_Error('avada_mcp_builder_unavailable','Post Card classification unavailable.');
+            }
+            $args['tax_query']=[['taxonomy'=>'element_category','field'=>'term_id','terms'=>[(int)$term->term_id]]];
+        }
         $posts=get_posts($args);$items=[];
         foreach($posts as $p){
             if(!$p instanceof \WP_Post||$p->post_type!==$type||!current_user_can('read_post',$p->ID)||!current_user_can('edit_post',$p->ID)){continue;}
+            if($family==='post_cards'&&!fusion_is_post_card($p->ID)){continue;}
             $row=['id'=>$p->ID,'title'=>SchemaProjection::label($p->post_title),'status'=>$p->post_status,'modified_gmt'=>$p->post_modified_gmt];
             $tax=$type==='fusion_element'?'element_category':($type==='fusion_tb_section'?'fusion_tb_category':null);
             if($tax&&taxonomy_exists($tax)){

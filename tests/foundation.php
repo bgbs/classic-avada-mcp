@@ -45,6 +45,10 @@ require __DIR__ . '/../src/Foundation/PageOptions.php';
 require __DIR__ . '/../src/Foundation/BuilderInventory.php';
 require __DIR__ . '/../src/Foundation/ElementPreview.php';
 require __DIR__ . '/../src/Foundation/ChangeGate.php';
+require __DIR__ . '/../src/Foundation/LayoutPreview.php';
+require __DIR__ . '/../src/Foundation/MenuPreview.php';
+require __DIR__ . '/../src/Foundation/BuilderSettings.php';
+require __DIR__ . '/../src/Foundation/BuilderContent.php';
 require __DIR__ . '/../src/Foundation/AbilityRegistrar.php';
 require __DIR__ . '/../src/Plugin.php';
 

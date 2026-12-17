@@ -77,6 +77,15 @@ assert names == {
     "classic-avada-inspect-element-attributes",
     "classic-avada-preview-element-attributes",
     "classic-avada-verify-change-receipt",
+    "classic-avada-get-layout",
+    "classic-avada-list-layout-conditions",
+    "classic-avada-preview-layout",
+    "classic-avada-list-menus",
+    "classic-avada-inspect-menu",
+    "classic-avada-preview-menu-assignments",
+    "classic-avada-get-builder-settings",
+    "classic-avada-preview-builder-settings",
+    "classic-avada-inspect-builder-content",
 }, f"Unexpected tool allowlist: {names}"
 status, _, body = call("tools/call", {"name": "classic-avada-get-context", "arguments": {}})
 assert status == 200 and "result" in body and not body["result"].get("isError"), f"Context failed: {status} {body}"

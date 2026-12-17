@@ -21,6 +21,15 @@ final class AbilityRegistrar {
         'classic-avada/inspect-element-attributes',
         'classic-avada/preview-element-attributes',
         'classic-avada/verify-change-receipt',
+        'classic-avada/get-layout',
+        'classic-avada/list-layout-conditions',
+        'classic-avada/preview-layout',
+        'classic-avada/list-menus',
+        'classic-avada/inspect-menu',
+        'classic-avada/preview-menu-assignments',
+        'classic-avada/get-builder-settings',
+        'classic-avada/preview-builder-settings',
+        'classic-avada/inspect-builder-content',
     ];
 
     public function register_hooks(): void {
@@ -50,6 +59,10 @@ final class AbilityRegistrar {
         $inventory = new BuilderInventory();
         $elementPreview = new ElementPreview();
         $gate = new ChangeGate();
+        $layouts = new LayoutPreview();
+        $menus = new MenuPreview();
+        $settings = new BuilderSettings();
+        $content = new BuilderContent();
         $empty = ['type' => 'object', 'properties' => [], 'additionalProperties' => false, 'default' => []];
         $page = [
             'type' => 'object',
@@ -207,6 +220,88 @@ final class AbilityRegistrar {
                 ],'required'=>['signature','expires_at'],'additionalProperties'=>false],
             ],'required'=>['kind','page_id','before_hash','after_hash','operations','receipt'],'additionalProperties'=>false],
             static fn($input)=>$gate->verify($input));
+
+        $this->register(self::TOOLS[15], 'Read native layout assignments',
+            'Inspect stored header, footer, page title bar and content assignments and condition IDs. Layout ID 0 means Global Layout. Not effective page resolution.',
+            ['type'=>'object','properties'=>['layout_id'=>['type'=>'integer','minimum'=>0]],'required'=>['layout_id'],'additionalProperties'=>false],
+            static fn($input)=>$layouts->read($input['layout_id']));
+
+        $this->register(self::TOOLS[16], 'List native layout conditions',
+            'Discover registered condition categories and whether a child selection is required. No condition evaluation or writes.',
+            $empty, static fn($input=null)=>$layouts->conditions());
+
+        $this->register(self::TOOLS[17], 'Preview layout assignments and conditions',
+            'Preview matching published section assignments and non-child include/exclude conditions, or remove existing conditions. ID 0 is global; section ID 0 clears an assignment. No persistence.',
+            ['type'=>'object','properties'=>[
+                'layout_id'=>['type'=>'integer','minimum'=>0],
+                'snapshot'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                'operations'=>['type'=>'array','minItems'=>1,'maxItems'=>20,'items'=>[
+                    'type'=>'object','properties'=>[
+                        'op'=>['type'=>'string','enum'=>['assign','include','exclude','remove_condition']],
+                        'slot'=>['type'=>'string','enum'=>['header','page_title_bar','content','footer']],
+                        'section_id'=>['type'=>'integer','minimum'=>0],
+                        'condition'=>['type'=>'string','maxLength'=>180],
+                    ],'required'=>['op'],'additionalProperties'=>false],
+                ],
+            ],'required'=>['layout_id','snapshot','operations'],'additionalProperties'=>false],
+            static fn($input)=>$layouts->preview($input['layout_id'],$input['snapshot'],$input['operations']));
+
+        $this->register(self::TOOLS[18], 'List classic navigation menus',
+            'List native WordPress menu IDs, titles and registered locations, with Avada navigation permission.',
+            $empty, static fn($input=null)=>$menus->menus());
+
+        $this->register(self::TOOLS[19], 'Inspect menu hierarchy and Avada metadata',
+            'Read menu parent/order, reusable Mega Menu and Off Canvas references and selected visual metadata; no raw URLs or arbitrary metadata.',
+            ['type'=>'object','properties'=>['menu_id'=>['type'=>'integer','minimum'=>1]],'required'=>['menu_id'],'additionalProperties'=>false],
+            static fn($input)=>$menus->read($input['menu_id']));
+
+        $this->register(self::TOOLS[20], 'Preview reusable Mega Menu assignments',
+            'Preview assignment of published Mega Menus to existing top-level items. ID 0 removes assignment. Never saves or rebuilds navigation.',
+            ['type'=>'object','properties'=>[
+                'menu_id'=>['type'=>'integer','minimum'=>1],
+                'snapshot'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                'changes'=>['type'=>'array','minItems'=>1,'maxItems'=>20,'items'=>[
+                    'type'=>'object','properties'=>[
+                        'item_id'=>['type'=>'integer','minimum'=>1],
+                        'mega_menu_id'=>['type'=>'integer','minimum'=>0],
+                    ],'required'=>['item_id','mega_menu_id'],'additionalProperties'=>false],
+                ],
+            ],'required'=>['menu_id','snapshot','changes'],'additionalProperties'=>false],
+            static fn($input)=>$menus->preview($input['menu_id'],$input['snapshot'],$input['changes']));
+
+        $this->register(self::TOOLS[21], 'Read specialized builder settings',
+            'Read reviewed stored Form or Off Canvas design, trigger, rule and behavior settings. Form notifications are summarized without recipients or message bodies; no submissions.',
+            ['type'=>'object','properties'=>[
+                'family'=>['type'=>'string','enum'=>BuilderSettings::families()],
+                'object_id'=>['type'=>'integer','minimum'=>1],
+            ],'required'=>['family','object_id'],'additionalProperties'=>false],
+            static fn($input)=>$settings->read($input['family'],$input['object_id']));
+
+        $this->register(self::TOOLS[22], 'Preview specialized builder settings',
+            'Preview reviewed scalar form appearance or off-canvas design/trigger settings. Auth, privacy, notifications, integrations, and structured values remain report-only.',
+            ['type'=>'object','properties'=>[
+                'family'=>['type'=>'string','enum'=>BuilderSettings::families()],
+                'object_id'=>['type'=>'integer','minimum'=>1],
+                'snapshot'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                'changes'=>['type'=>'array','minItems'=>1,'maxItems'=>20,'items'=>[
+                    'type'=>'object','properties'=>[
+                        'id'=>['type'=>'string','maxLength'=>160],
+                        'value'=>['type'=>'string','maxLength'=>160],
+                        'reset'=>['type'=>'boolean'],
+                    ],'required'=>['id'],'additionalProperties'=>false],
+                ],
+            ],'required'=>['family','object_id','snapshot','changes'],'additionalProperties'=>false],
+            static fn($input)=>$settings->preview($input['family'],$input['object_id'],$input['snapshot'],$input['changes']));
+
+        $this->register(self::TOOLS[23], 'Inspect specialized builder content structure',
+            'Read paginated element types and source offsets from Forms, Layout Sections, Off Canvas, Library, Templates, Mega Menus and Post Cards. Form field candidates are detected from registered elements; no field values or code.',
+            ['type'=>'object','properties'=>[
+                'family'=>['type'=>'string','enum'=>BuilderContent::families()],
+                'object_id'=>['type'=>'integer','minimum'=>1],
+                'offset'=>['type'=>'integer','minimum'=>0,'maximum'=>20000],
+                'limit'=>['type'=>'integer','minimum'=>1,'maximum'=>100],
+            ],'required'=>['family','object_id'],'additionalProperties'=>false],
+            static fn($input)=>$content->inspect($input['family'],$input['object_id'],$input['offset']??0,$input['limit']??100));
     }
 
     private function register(string $name, string $label, string $description, array $input, callable $execute): void {
