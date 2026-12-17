@@ -11,7 +11,7 @@ This branch is an experimental development preview, not a production release. Th
 
 ## Installation for development testing only
 
-Install the branch as a WordPress plugin alongside the official adapter and activate both on a disposable site. The proposed custom endpoint is /wp-json/mcp/classic-avada, registered via the adapter's mcp_adapter_init hook. The adapter's default server may also discover the public ability metadata, but all four executions require an authenticated administrator with manage_options. Application Passwords over HTTPS are appropriate for compatible clients; OAuth integration for ChatGPT web is not part of this alpha.
+Install the branch as a WordPress plugin alongside the official adapter and activate both on a disposable site. The proposed custom endpoint is /wp-json/mcp/classic-avada, registered via the adapter's mcp_adapter_init hook. These abilities opt out of default-server and direct REST discovery; the dedicated server explicitly registers the four tools. All four executions require an authenticated administrator with manage_options. Application Passwords over HTTPS are appropriate for compatible clients; OAuth integration for ChatGPT web is not part of this alpha.
 
 Check context first. List tools and exercise both permission layers with an administrator, editor and anonymous request. Verify legacy /wp-json/avada-mcp/v1/rpc is absent. Test missing/inactive dependencies, theme child, multisite and REST registry readiness. No manual vendor lifecycle hooks are fired to populate element definitions: registry_ready=false is a legitimate unsupported-context signal until runtime initialization is mapped.
 
@@ -37,3 +37,7 @@ Run `php tests/foundation.php` and `find . -name '*.php' -not -path './vendor/*'
 - [Adapter transport permissions](https://github.com/WordPress/mcp-adapter/blob/trunk/docs/guides/transport-permissions.md)
 
 See [ROADMAP.md](ROADMAP.md). Next: validate on a licensed installation, then implement the lossless parser and safe granular edits before re-enabling writes.
+
+## Real runtime integration suite
+
+The GitHub Actions WordPress MCP integration workflow installs actual WordPress 6.9 and 7.2 in disposable MySQL-backed environments with official MCP Adapter v0.7.4 (pinned release ZIP). It exercises native ability registration and execution, schema rejection, anonymous/editor denial, application-password authentication, the HTTP MCP initialize/session/list/call sequence, and absent legacy endpoint. No commercial Avada packages are included in public CI; the suite verifies missing-dependency behavior. Licensed Avada staging compatibility is a separate gate.

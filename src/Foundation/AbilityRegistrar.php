@@ -78,10 +78,10 @@ final class AbilityRegistrar {
             'permission_callback' => [self::class, 'authorized'],
             'execute_callback' => $execute,
             'meta' => [
-                'public' => true,
+                'public' => false,
                 'show_in_rest' => false,
                 'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true],
-                'mcp' => ['type' => 'tool'],
+                'mcp' => ['type' => 'tool', 'public' => false],
             ],
         ]);
     }

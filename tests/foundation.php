@@ -58,7 +58,7 @@ check($GLOBALS['category'] === 'classic-avada', 'Category registration failed.')
 check(array_keys($GLOBALS['abilities']) === AbilityRegistrar::TOOLS, 'Unexpected tool registration.');
 foreach ($GLOBALS['abilities'] as $ability) {
     check($ability['meta']['annotations']['readonly'] === true, 'Ability not marked read-only.');
-    check($ability['meta']['show_in_rest'] === false, 'Direct REST exposure must be off.');
+    check($ability['meta']['show_in_rest'] === false && $ability['meta']['public'] === false && $ability['meta']['mcp']['public'] === false, 'Only the dedicated server should expose these abilities.');
     check(!($ability['permission_callback'])(), 'Anonymous access must fail.');
 }
 $GLOBALS['logged_in'] = true;
