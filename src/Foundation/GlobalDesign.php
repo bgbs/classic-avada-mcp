@@ -13,7 +13,7 @@ final class GlobalDesign {
         'grid_main_break_point'=>'breakpoint','side_header_break_point'=>'breakpoint','content_break_point'=>'breakpoint','sidebar_break_point'=>'breakpoint',
         'typography_sensitivity'=>'number','typography_factor'=>'number',
         'primary_color'=>'color','link_color'=>'color','link_hover_color'=>'color','focus_ring_color'=>'color',
-        'focus_ring_width'=>'dimension','focus_ring_offset'=>'dimension','focus_ring_style'=>'enum',
+        'focus_ring_width'=>'number','focus_ring_offset'=>'number','focus_ring_style'=>'enum',
         'color_palette'=>'palette','typography_sets'=>'sets','body_typography'=>'typography',
         'h1_typography'=>'typography','h2_typography'=>'typography','h3_typography'=>'typography',
         'h4_typography'=>'typography','h5_typography'=>'typography','h6_typography'=>'typography',
@@ -80,9 +80,10 @@ final class GlobalDesign {
         $proposed = $state['values'];
         $diff = [];
         foreach ($changes as $change) {
+            if (!is_array($change)) { return $this->error('Invalid change shape.'); }
             $id = $change['id'] ?? null;
             $v = $change['value'] ?? null;
-            if (!is_string($id) || !isset(self::TYPES[$id]) || isset($diff[$id]) ||
+            if (!is_array($change) || !is_string($id) || !isset(self::TYPES[$id]) || isset($diff[$id]) ||
                 !isset($state['fields'][$id]) || !is_array($state['fields'][$id])) {
                 return $this->error('Unknown, duplicate or unavailable design setting.');
             }
@@ -153,12 +154,12 @@ final class GlobalDesign {
         if ($type==='dimension') { return SchemaProjection::dimension($value)?$value:null; }
         if ($type==='bool') { return in_array($value,[true,false,0,1,'0','1','yes','no','on','off'],true)?$value:null; }
         if ($type==='breakpoint' || $type==='number') {
-            if (!(is_int($value)||is_float($value)||(is_string($value)&&preg_match('/^[0-9]{1,5}(?:\.[0-9]{1,5})?$/D',$value))) ||
-                !is_finite((float)$value) || (float)$value<0 || (float)$value>10000 || ($type==='breakpoint' && floor((float)$value)!==(float)$value)) { return null; }
+            if (!(is_int($value)||is_float($value)||(is_string($value)&&preg_match('/^-?[0-9]{1,5}(?:\.[0-9]{1,5})?$/D',$value))) ||
+                !is_finite((float)$value) || (float)$value < ($id==='focus_ring_offset' ? -8 : 0) || (float)$value>10000 || ($type==='breakpoint' && floor((float)$value)!==(float)$value)) { return null; }
             return $value;
         }
         if ($type==='enum') {
-            $allowed = $id==='layout'?['wide','boxed']:['none','solid','dashed','dotted','double','auto','default'];
+            $allowed = $id==='layout'?['wide','boxed']:['custom','browser'];
             return in_array($value,$allowed,true)?$value:null;
         }
         if (!is_array($value) || count($value)>100) { return null; }

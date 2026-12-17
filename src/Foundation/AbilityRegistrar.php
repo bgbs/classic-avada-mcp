@@ -80,7 +80,18 @@ final class AbilityRegistrar {
         $this->register(self::TOOLS[5], 'Preview global design changes',
             'Validate a batch of supported scalar global design changes against the current snapshot. Returns a preview only; never persists settings.',
             ['type'=>'object','properties'=>[
-                'snapshot'=>['type'=>'string','pattern'=>'^[a-f0-9]{64} $name, string $label, string $description, array $input, callable $execute): void {
+                'snapshot'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                'changes'=>['type'=>'array','minItems'=>1,'maxItems'=>20,'items'=>[
+                    'type'=>'object','properties'=>[
+                        'id'=>['type'=>'string','enum'=>GlobalDesign::ids()],
+                        'value'=>['type'=>['string','number','boolean'],'maxLength'=>160],
+                    ],'required'=>['id','value'],'additionalProperties'=>false,
+                ]],
+            ],'required'=>['snapshot','changes'],'additionalProperties'=>false],
+            static fn($input)=>$design->preview($input['snapshot'],$input['changes']));
+    }
+
+    private function register(string $name, string $label, string $description, array $input, callable $execute): void {
         wp_register_ability($name, [
             'label' => $label,
             'description' => $description,

@@ -26,7 +26,10 @@ final class SchemaProjection {
 
     /** CSS literal/token subset; no arbitrary CSS, URLs, functions or code. */
     public static function color($v): bool {
-        return is_string($v) && strlen($v) <= 80 && preg_match('/^(?:#[a-fA-F0-9]{3,8}|transparent|currentColor|var\(--awb-color[0-9]{1,4}\)|rgba?\([0-9.,% ]{3,65}\))$/D', $v) === 1;
+        if (!is_string($v) || strlen($v)>80) { return false; }
+        if (preg_match('/^(?:#(?:[a-fA-F0-9]{3}|[a-fA-F0-9]{4}|[a-fA-F0-9]{6}|[a-fA-F0-9]{8})|transparent|currentColor|var\(--awb-color[0-9]{1,4}\))$/D',$v)) { return true; }
+        if (!preg_match('/^(rgb|rgba)\(\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})(?:\s*,\s*(0(?:\.[0-9]+)?|1(?:\.0+)?|\.[0-9]+))?\s*\)$/D',$v,$m)) { return false; }
+        return max((int)$m[2],(int)$m[3],(int)$m[4])<=255 && (($m[1]==='rgba')===isset($m[5]));
     }
 
     public static function dimension($v): bool {

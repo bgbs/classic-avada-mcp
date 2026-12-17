@@ -29,3 +29,5 @@ jobs:
         run: php tests/foundation.php
       - name: Run lossless shortcode regression tests
         run: php tests/lossless.php
+      - name: Run schema and global design contract tests
+        run: php tests/design.php
