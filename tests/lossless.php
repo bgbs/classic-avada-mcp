@@ -127,4 +127,13 @@ $unquoted = LosslessDocument::parse('[fusion_title size=2]Title[/fusion_title]',
 check($unquoted->preview_attributes($unquoted->hash(), [['offset'=>0, 'attribute'=>'size','value'=>'3']]) === '[fusion_title size=3]Title[/fusion_title]', 'Unquoted replacement failed.');
 rejected(fn() => $unquoted->preview_attributes($unquoted->hash(), [['offset'=>0, 'attribute'=>'size','value'=>'a b']]), 'Unsafe unquoted replacement accepted.');
 
+$punct = '[third+party][fusion_title size="2"]Keep[/fusion_title][/third+party]';
+$p = LosslessDocument::parse($punct, $allowed);
+check($p->is_editable() && $p->serialize() === $punct, 'Punctuation in unknown tag not preserved.');
+rejected(fn() => $p->preview_attributes($p->hash(), [['offset'=>strpos($punct, '[fusion_title'), 'attribute'=>'size','value'=>'3']]), 'Unknown punctuation wrapper was not protected.');
+$unicode = '[外部][fusion_title size="2"]Keep[/fusion_title][/外部]';
+$p = LosslessDocument::parse($unicode, $allowed);
+check($p->serialize() === $unicode && $p->is_editable(), 'Unicode wrapper not preserved.');
+rejected(fn() => $p->preview_attributes($p->hash(), [['offset'=>strpos($unicode, '[fusion_title'), 'attribute'=>'size','value'=>'3']]), 'Unknown Unicode wrapper was not protected.');
+
 echo "Lossless source partition, fixtures, nesting, protected regions, and immutable attribute previews passed.\n";

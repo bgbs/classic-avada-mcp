@@ -132,10 +132,10 @@ final class LosslessDocument {
                 continue;
             }
 
-            // Recognize conservative ASCII shortcode names including third
-            // party names. Other bracketed text is preserved; unknown shortcode
+            // Recognize the broad WordPress shortcode name character class, including
+            // punctuation and Unicode names. Unknown shortcode
             // candidates cannot silently become editable.
-            if (!preg_match('/\G\[(\/?)([A-Za-z0-9_.:-]+)(?=[\s\/\]])/', $s, $m, 0, $i)) {
+            if (!preg_match('/\G\[(\/?)([^\x00-\x20<>&\/\[\]=]+)(?=[\s\/\]])/', $s, $m, 0, $i)) {
                 ++$i;
                 continue;
             }

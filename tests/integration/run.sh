@@ -13,4 +13,4 @@ for i in $(seq 1 30); do
     if curl -fsS "http://127.0.0.1:8089/?rest_route=/" >/dev/null; then break; fi
     sleep 1
 done
-python3 tests/integration/http.py
+python3 -I tests/integration/mcp_http_test.py
