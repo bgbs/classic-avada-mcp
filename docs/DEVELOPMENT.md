@@ -45,3 +45,7 @@ The GitHub Actions WordPress MCP integration workflow installs actual WordPress 
 ## Lossless shortcode engine
 
 See [LOSSLESS-PARSER.md](LOSSLESS-PARSER.md). The independent parser and preview editor preserve original bytes and reject uncertain structure. Run `php tests/lossless.php`. It remains internal; no MCP write operations have been enabled.
+
+## Advanced native schemas and design previews
+
+The dedicated server now includes six abilities. Element and Global Options schemas return bounded native metadata: supported design defaults, numeric constraints, safe design choices, simple dependency projections and responsive/dynamic/global flags when present. These are partial hints, not universal Avada validation. `classic-avada/get-global-design` reads a curated set of stored/default design settings including global tokens and typography, with no arbitrary option-store access. `classic-avada/preview-global-design` checks a snapshot and previews supported scalar edits only, including native bounds and small/medium ordering. Structured values are projected for reads only. The actual theme registry, multilingual contexts and save/cache behavior still require licensed integration testing. No settings are saved.

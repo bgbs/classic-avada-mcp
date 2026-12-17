@@ -37,6 +37,8 @@ class Avada_Options {
 }
 
 require __DIR__ . '/../src/Foundation/RuntimeContext.php';
+require __DIR__ . '/../src/Foundation/SchemaProjection.php';
+require __DIR__ . '/../src/Foundation/GlobalDesign.php';
 require __DIR__ . '/../src/Foundation/RegistryInspector.php';
 require __DIR__ . '/../src/Foundation/AbilityRegistrar.php';
 require __DIR__ . '/../src/Plugin.php';
@@ -97,7 +99,7 @@ check($inspector->list_elements(['search' => 'TITLE'])['total'] === 1, 'Search f
 check($inspector->list_elements(['offset' => 100])['next_offset'] === null, 'Out-of-range offset failed.');
 $schema = $inspector->element_schema('fusion_title');
 check($schema['label'] === 'Title' && count($schema['fields']) === 1, 'Schema or secret field filtering failed.');
-check($schema['fields'][0]['has_default'] && !isset($schema['fields'][0]['default']), 'Default value leaked.');
+check($schema['fields'][0]['has_default'] && $schema['fields'][0]['details']['default'] === '1', 'Design default projection failed.');
 check($inspector->element_schema('missing') instanceof WP_Error, 'Missing element must fail explicitly.');
 $options = $inspector->list_global_options();
 check($options['total'] === 2 && strpos(json_encode($options), 'TEST_SECRET') === false, 'Global option secret filtering failed.');

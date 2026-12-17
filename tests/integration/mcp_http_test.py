@@ -66,6 +66,8 @@ assert names == {
     "classic-avada-list-elements",
     "classic-avada-get-element-schema",
     "classic-avada-list-global-options",
+    "classic-avada-get-global-design",
+    "classic-avada-preview-global-design",
 }, f"Unexpected tool allowlist: {names}"
 status, _, body = call("tools/call", {"name": "classic-avada-get-context", "arguments": {}})
 assert status == 200 and "result" in body and not body["result"].get("isError"), f"Context failed: {status} {body}"
@@ -77,6 +79,8 @@ assert not result["theme"]["active"] and not result["builder"]["installed"]
 
 status, _, body = call("tools/call", {"name": "classic-avada-list-elements", "arguments": {"limit": 101}})
 assert status >= 400 or "error" in body or body.get("result", {}).get("isError"), "Schema validation failed"
+status, _, body = call("tools/call", {"name": "classic-avada-get-global-design", "arguments": {"ids": ["primary_color"]}})
+assert status >= 400 or "error" in body or body.get("result", {}).get("isError"), "Missing native theme should reject Global Design reads"
 status, _, _ = request("/avada-mcp/v1/rpc", init, ADMIN)
 assert status == 404, "Legacy write-capable endpoint unexpectedly present"
 status, _, _ = request("/wp-abilities/v1/abilities/classic-avada/get-context", None, ADMIN)

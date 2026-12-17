@@ -10,6 +10,8 @@ final class AbilityRegistrar {
         'classic-avada/list-elements',
         'classic-avada/get-element-schema',
         'classic-avada/list-global-options',
+        'classic-avada/get-global-design',
+        'classic-avada/preview-global-design',
     ];
 
     public function register_hooks(): void {
@@ -33,6 +35,7 @@ final class AbilityRegistrar {
     public function register_abilities(): void {
         $inspector = new RegistryInspector();
         $context = new RuntimeContext();
+        $design = new GlobalDesign();
         $empty = ['type' => 'object', 'properties' => [], 'additionalProperties' => false, 'default' => []];
         $page = [
             'type' => 'object',
@@ -53,8 +56,8 @@ final class AbilityRegistrar {
             'Page through the live builder registry without forcing initialization. A false registry_ready means it is unavailable in this request.',
             $page, static fn($input = null) => $inspector->list_elements(is_array($input) ? $input : []));
 
-        $this->register(self::TOOLS[2], 'Get element schema summary',
-            'Return field identifiers, types and dependency/choice/default presence for one registered element. Does not expose raw defaults or callbacks.',
+        $this->register(self::TOOLS[2], 'Get element schema',
+            'Return a bounded native schema projection including supported design defaults, choices, dependencies and responsive/dynamic metadata hints. Omitted fields are not inferred.',
             [
                 'type' => 'object',
                 'properties' => ['element' => ['type' => 'string', 'minLength' => 1, 'maxLength' => 160, 'pattern' => '^[a-zA-Z0-9_-]+$']],
@@ -64,8 +67,67 @@ final class AbilityRegistrar {
             static fn($input) => $inspector->element_schema((string) ($input['element'] ?? '')));
 
         $this->register(self::TOOLS[3], 'List global option schemas',
-            'Discover Global Options field identifiers and types from the native theme schema. Omits saved values, defaults and sensitive field names.',
+            'Discover Global Options metadata and bounded design schema hints. Omits saved values and sensitive field names.',
             $page, static fn($input = null) => $inspector->list_global_options(is_array($input) ? $input : []));
+
+        $this->register(self::TOOLS[4], 'Read global design settings',
+            'Read selected native Global Options, including color tokens, typography sets and breakpoints. Returns stored values or schema defaults, not computed CSS; no writes.',
+            ['type'=>'object','properties'=>[
+                'ids'=>['type'=>'array','maxItems'=>32,'uniqueItems'=>true,'items'=>['type'=>'string','enum'=>GlobalDesign::ids()]],
+            ],'additionalProperties'=>false,'default'=>[]],
+            static fn($input=null)=>$design->read(is_array($input['ids']??null)?$input['ids']:[]));
+
+        $this->register(self::TOOLS[5], 'Preview global design changes',
+            'Validate a batch of supported scalar global design changes against the current snapshot. Returns a preview only; never persists settings.',
+            ['type'=>'object','properties'=>[
+                'snapshot'=>['type'=>'string','pattern'=>'^[a-f0-9]{64} $name, string $label, string $description, array $input, callable $execute): void {
+        wp_register_ability($name, [
+            'label' => $label,
+            'description' => $description,
+            'category' => self::CATEGORY,
+            'input_schema' => $input,
+            'output_schema' => ['type' => 'object', 'additionalProperties' => true],
+            'permission_callback' => [self::class, 'authorized'],
+            'execute_callback' => $execute,
+            'meta' => [
+                'public' => false,
+                'show_in_rest' => false,
+                'annotations' => ['readonly' => true, 'destructive' => false, 'idempotent' => true],
+                'mcp' => ['type' => 'tool', 'public' => false],
+            ],
+        ]);
+    }
+
+    public function register_server($adapter): void {
+        if (!function_exists('wp_register_ability')) {
+            return;
+        }
+        $adapter->create_server(
+            'classic-avada',
+            'mcp',
+            'classic-avada',
+            'Classic Avada MCP',
+            'Read-only Classic Avada discovery (development preview).',
+            defined('AVADA_MCP_VERSION') ? AVADA_MCP_VERSION : '0.4.0-alpha.1',
+            [\WP\MCP\Transport\HttpTransport::class],
+            \WP\MCP\Infrastructure\ErrorHandling\ErrorLogMcpErrorHandler::class,
+            null,
+            self::TOOLS,
+            [],
+            [],
+            [self::class, 'authorized']
+        );
+    }
+}
+],
+                'changes'=>['type'=>'array','minItems'=>1,'maxItems'=>20,'items'=>[
+                    'type'=>'object','properties'=>[
+                        'id'=>['type'=>'string','enum'=>GlobalDesign::ids()],
+                        'value'=>['type'=>['string','number','boolean'],'maxLength'=>160],
+                    ],'required'=>['id','value'],'additionalProperties'=>false,
+                ]],
+            ],'required'=>['snapshot','changes'],'additionalProperties'=>false],
+            static fn($input)=>$design->preview($input['snapshot'],$input['changes']));
     }
 
     private function register(string $name, string $label, string $description, array $input, callable $execute): void {

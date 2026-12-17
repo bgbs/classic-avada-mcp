@@ -38,11 +38,13 @@ final class RegistryInspector {
             'label' => $this->label($definition['name'] ?? $id),
             'fields' => array_values($fields),
             'metadata_only' => true,
+            'schema_coverage' => 'partial_native_projection',
+            'accepts_children_hint' => in_array($id, ['fusion_builder_container','fusion_builder_row','fusion_builder_column','fusion_builder_row_inner','fusion_builder_column_inner'], true) || (($definition['multi'] ?? '') === 'multi_element_parent'),
         ];
     }
 
     public function list_global_options(array $input = []): array {
-        if (!is_callable(['Avada_Options', 'get_option_fields'])) {
+        if (strtolower(get_template()) !== 'avada' || !is_callable(['Avada_Options', 'get_option_fields'])) {
             return $this->page([], $input, false);
         }
 
@@ -54,9 +56,9 @@ final class RegistryInspector {
                     continue;
                 }
                 $id = $field['id'] ?? $id;
-                $row = $this->field($id, $field, 'title');
+                $row = $this->field($id, $field, isset($field['label']) ? 'label' : 'title');
                 if ($row !== null) {
-                    $rows[] = $row;
+                    $rows[] = $row + ['details' => SchemaProjection::field($id, $field)];
                 }
             }
         }
@@ -86,7 +88,7 @@ final class RegistryInspector {
             }
             $row = $this->field($param['param_name'] ?? '', $param, 'heading');
             if ($row !== null) {
-                $fields[$row['id']] = $row;
+                $fields[$row['id']] = $row + ['details' => SchemaProjection::field($row['id'], $param)];
             }
         }
         return $fields;
@@ -111,7 +113,7 @@ final class RegistryInspector {
     }
 
     private function sensitive(string $id): bool {
-        return preg_match('/password|passwd|secret|token|credential|purchase|license|api.?key|access.?key|private.?key|recaptcha|turnstile|tracking.?code|custom.?code|smtp/i', $id) === 1;
+        return SchemaProjection::sensitive($id);
     }
 
     private function label($value): string {
