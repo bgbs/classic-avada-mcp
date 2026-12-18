@@ -1,0 +1,47 @@
+name: WordPress MCP integration
+on:
+  push:
+    branches:
+      - main
+      - 'development/**'
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        wordpress: ['6.9', '7.2']
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-local-only
+          MYSQL_DATABASE: wordpress
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -pci-local-only"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mysqli, mbstring, curl, zip
+          tools: wp-cli
+          coverage: none
+      - name: Install isolated WordPress and pinned official MCP Adapter
+        env:
+          WP_VERSION: ${{ matrix.wordpress }}
+        run: bash tests/integration/install.sh
+      - name: Run direct ability tests and real HTTP MCP handshake
+        run: bash tests/integration/run.sh

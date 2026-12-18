@@ -1,0 +1,66 @@
+name: Foundation checks
+on:
+  push:
+    branches:
+      - main
+      - 'development/**'
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - name: Lint plugin and tests
+        run: find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l
+      - name: Run isolated foundation tests
+        run: php tests/foundation.php
+      - name: Run lossless shortcode regression tests
+        run: php tests/lossless.php
+      - name: Run schema and global design contract tests
+        run: php tests/design.php
+      - name: Run granular structural preview tests
+        run: php tests/structural.php
+      - name: Run page options and builder inventory tests
+        run: php tests/page-options.php
+      - name: Run expanded attribute preview tests
+        run: php tests/attribute-editor.php
+      - name: Run native lazy registry lifecycle tests
+        run: |
+          for mode in success throw incomplete empty unsupported early missing_callbacks editor anonymous; do
+            php tests/registry-init.php "$mode"
+          done
+      - name: Test grouped dependency projection and schema batches
+        run: php tests/dependencies.php
+      - name: Test deterministic draft compilation and signed receipts
+        run: php tests/draft-plan.php
+  package-preview:
+    needs: php
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package only integration plugin (no vendor code)
+        run: |
+          mkdir -p dist/classic-avada-mcp
+          cp avada-mcp.php composer.json LICENSE README.md dist/classic-avada-mcp/
+          cp -R src docs dist/classic-avada-mcp/
+          (cd dist && zip -qr classic-avada-mcp-alpha.zip classic-avada-mcp)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: classic-avada-mcp-staging-preview
+          path: dist/classic-avada-mcp-alpha.zip
+          retention-days: 14
