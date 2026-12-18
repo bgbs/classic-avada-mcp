@@ -112,6 +112,42 @@ if os.environ.get("MCP_DESIGN_FIXTURE") == "1":
             }})
             assert status >= 400 or "error" in body or body.get("result", {}).get("isError"), f"Invalid alias accepted: {value!r}"
     assert design_call("get-global-design", {"ids": ids}) == baseline, "HTTP preview changed visible design state"
+    ctx = design_call("get-context", {})
+    diagnostic = ctx["registry_diagnostics"]
+    assert diagnostic["native_helper_available"] and diagnostic["native_helper_reviewed_for_version"]
+    assert not diagnostic["ready"] and not diagnostic["native_initialization_attempted"], "Passive context initialized registry"
+    listing = design_call("list-elements", {"limit": 100})
+    diagnostic = listing["registry_diagnostics"]
+    assert listing["registry_ready"] and listing["total"] == 5
+    assert diagnostic["native_initialization_result"] == "native_helper_ready"
+    assert diagnostic["native_initialization_attempted"] and not diagnostic["initialization_forced"]
+    assert diagnostic["hooks"]["fusion_builder_before_init"]["fired"] == 1
+    assert diagnostic["hooks"]["fusion_builder_wp_loaded"]["fired"] == 1
+    assert not diagnostic["admin_request"] and diagnostic["rest_request"]
+    assert not diagnostic["full_editor_processing_verified"]
+    title = design_call("get-element-schema", {"element": "fusion_title"})
+    assert title["schema_context"] == "rest_native_definition_projection"
+    assert title["fields"][0]["id"] == "size"
+    page_id = int(os.environ["MCP_REGISTRY_PAGE_ID"])
+    index = design_call("inspect-page", {"page_id": page_id})
+    source_hash = index["source_hash"]
+    text_offset = next(item["offset"] for item in index["items"] if item["element"] == "fusion_text")
+    edits = [{"offset": 0, "attribute": "padding_top_small", "value": "15px"}]
+    attributes = design_call("inspect-element-attributes", {"page_id": page_id, "offset": 0})
+    assert len(attributes["attributes"]) == 2
+    preview = design_call("preview-element-attributes", {"page_id": page_id, "source_hash": source_hash, "edits": edits})
+    assert not preview["persisted"] and preview["changes"][0]["after"] == "15px"
+    verified = design_call("verify-change-receipt", {"kind": "page-attributes", "page_id": page_id,
+        "before_hash": preview["before_hash"], "after_hash": preview["after_hash"], "operations": edits, "receipt": preview["receipt"]})
+    assert verified["verified"] and not verified["write_supported"]
+    ops = [{"op": "replace_text", "target": text_offset, "text": "<p>Revised text</p>"}]
+    preview = design_call("preview-page", {"page_id": page_id, "source_hash": source_hash, "operations": ops})
+    assert not preview["persisted"]
+    verified = design_call("verify-change-receipt", {"kind": "page-structure", "page_id": page_id,
+        "before_hash": preview["before_hash"], "after_hash": preview["after_hash"], "operations": ops, "receipt": preview["receipt"]})
+    assert verified["verified"] and not verified["write_supported"]
+    assert design_call("inspect-page", {"page_id": page_id}) == index, "HTTP page preview changed inspected state"
+    print("Real HTTP MCP lazy registry initialization, schema discovery, page and attribute previews, and receipt verification passed.")
     print("Real HTTP MCP switch aliases, numeric input preparation and non-mutation passed.")
     raise SystemExit(0)
 

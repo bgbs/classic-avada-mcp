@@ -37,6 +37,11 @@ jobs:
         run: php tests/page-options.php
       - name: Run expanded attribute preview tests
         run: php tests/attribute-editor.php
+      - name: Run native lazy registry lifecycle tests
+        run: |
+          for mode in success throw incomplete empty unsupported early missing_callbacks editor anonymous; do
+            php tests/registry-init.php "$mode"
+          done
   package-preview:
     needs: php
     runs-on: ubuntu-latest

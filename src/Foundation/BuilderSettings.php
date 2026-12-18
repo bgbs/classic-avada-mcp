@@ -120,7 +120,7 @@ final class BuilderSettings {
                 if(strlen($v)>1000000){return null;}
                 $v=json_decode($v,true,16);
             }
-            if(!is_array($v)||!array_is_list($v)||count($v)>100){return null;}
+            if(!is_array($v)||count($v)>100){return null;}
             $count=0;$enabled=0;
             foreach($v as $row){if(!is_array($row)){return null;}$count++;if(in_array($row['notification_status']??null,['1',1,true],true)){$enabled++;}}
             return ['count'=>$count,'explicitly_enabled_count'=>$enabled,'recipient_and_message_data_omitted'=>true];
