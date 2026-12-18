@@ -36,6 +36,8 @@ $GLOBALS['all_fusion_builder_elements']=['fusion_title'=>['name'=>'Title','param
 $i=new RegistryInspector();$s=$i->element_schema('fusion_title');
 $fields=array_column($s['fields'],null,'id');$refs=$fields['border_color']['details']['dependency_expression']['children'];
 check($refs[0]['reference']['component_of']==='border_sizes'&&$refs[1]['reference']['resolution']==='composite_component'&&$refs[2]['reference']['resolution']==='unresolved_in_rest_projection','Composite resolution failed.');
+check($fields['border_color']['details']['dependency_resolution_status']==='incomplete'&&$fields['border_color']['details']['dependency_reference_summary']['unresolved']===1,'Unresolved reference marked complete.');
+check($fields['layout']['details']['dependency_resolution_status']==='local_references_resolved','Local resolution status missing.');
 check($fields['border_color']['details']['default']==='#123456','Native alpha color default omitted.');
 check($fields['layout']['details']['dependency_expression']['children'][0]['reference']['resolution']==='local_field','Local resolution failed.');
 $b=$i->element_schemas(['fusion_title','missing']);check(count($b['items'])===2&&$b['items'][0]['schema']===$s&&$b['items'][1]['error']==='element_unavailable','Batch schema mismatch.');

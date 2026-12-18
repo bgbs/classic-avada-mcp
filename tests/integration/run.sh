@@ -27,6 +27,10 @@ mkdir -p "$root/wp-content/mu-plugins"
 cp "$GITHUB_WORKSPACE/tests/integration/design-runtime-fixture.php" "$root/wp-content/mu-plugins/classic-avada-ci-design.php"
 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/design-ability.php"
 export MCP_REGISTRY_PAGE_ID="$(wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php")"
+before_pages="$(wp --path="$root" post list --post_type=page --post_status=any --format=count)"
 MCP_DESIGN_FIXTURE=1 python3 -I tests/integration/mcp_http_test.py
+after_pages="$(wp --path="$root" post list --post_type=page --post_status=any --format=count)"
+test "$before_pages" = "$after_pages"
+echo "Actual page count unchanged by draft previews."
 MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
 wp --path="$root" eval 'if ( get_option("fusion_options") !== ["responsive"=>"1","mobile_zoom"=>"on","site_width"=>"1200px","unrelated_fixture"=>"keep"] ) { throw new RuntimeException("HTTP preview mutated actual option storage."); }'

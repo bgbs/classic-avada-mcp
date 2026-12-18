@@ -132,7 +132,22 @@ final class RegistryInspector {
                 }
                 return $node;
             };
-            $field['details']['dependency_expression']=$resolve($field['details']['dependency_expression']);
+            $expression=$resolve($field['details']['dependency_expression']);
+            $field['details']['dependency_expression']=$expression;
+            // Structural projection and context resolution are distinct.
+            $summary=['local'=>0,'composite'=>0,'context_required'=>0,'unresolved'=>0,'unknown'=>0];
+            $walk=function(array $node) use (&$walk,&$summary):void {
+                if(($node['kind']??null)==='group'){foreach($node['children'] as $child){$walk($child);}return;}
+                if(($node['kind']??null)!=='rule'){$summary['unknown']++;return;}
+                $ref=$node['reference'];
+                if(($ref['resolution']??null)==='local_field'){$summary['local']++;}
+                elseif(($ref['resolution']??null)==='composite_component'){$summary['composite']++;}
+                elseif(in_array($ref['scope']??null,['ancestor_container','parent','editor_context'],true)){$summary['context_required']++;}
+                else{$summary['unresolved']++;}
+            };
+            $walk($expression);
+            $field['details']['dependency_reference_summary']=$summary;
+            $field['details']['dependency_resolution_status']=$summary['unknown']>0||$summary['unresolved']>0?'incomplete':($summary['context_required']>0?'requires_editor_context':'local_references_resolved');
         }
         unset($field);return $fields;
     }

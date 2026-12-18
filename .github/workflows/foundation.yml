@@ -44,6 +44,8 @@ jobs:
           done
       - name: Test grouped dependency projection and schema batches
         run: php tests/dependencies.php
+      - name: Test deterministic draft compilation and signed receipts
+        run: php tests/draft-plan.php
   package-preview:
     needs: php
     runs-on: ubuntu-latest

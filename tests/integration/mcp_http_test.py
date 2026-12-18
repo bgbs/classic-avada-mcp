@@ -87,6 +87,8 @@ assert names == {
     "classic-avada-preview-builder-settings",
     "classic-avada-inspect-builder-content",
     "classic-avada-get-element-schemas",
+    "classic-avada-preview-draft-page",
+    "classic-avada-verify-draft-plan",
 }, f"Unexpected tool allowlist: {names}"
 if os.environ.get("MCP_DESIGN_FIXTURE") == "1":
     def design_call(name, args):
@@ -156,6 +158,28 @@ if os.environ.get("MCP_DESIGN_FIXTURE") == "1":
         "before_hash": preview["before_hash"], "after_hash": preview["after_hash"], "operations": ops, "receipt": preview["receipt"]})
     assert verified["verified"] and not verified["write_supported"]
     assert design_call("inspect-page", {"page_id": page_id}) == index, "HTTP page preview changed inspected state"
+    plan = {"title": "Disposable draft plan", "containers": [
+        {"columns": [{"elements": [{"kind": "title", "content": "A & B", "size": "2"},
+                                   {"kind": "text", "content": "<p>Preview <strong>only</strong></p>", "format": "rich"}]}]},
+        {"columns": [{"elements": [{"kind": "text", "content": "Left"}]},
+                     {"elements": [{"kind": "text", "content": "Right"}]}]}
+    ]}
+    draft = design_call("preview-draft-page", plan)
+    assert draft["post_status"] == "draft" and not draft["persisted"] and not draft["write_supported"]
+    assert draft["counts"] == {"containers": 2, "rows": 2, "columns": 3, "elements": 4, "shortcode_nodes": 11}
+    assert 'type="1_2" type_small="1_1"' in draft["proposed_source"]
+    assert "A &amp; B" in draft["proposed_source"]
+    proof = {"plan": plan, "policy_snapshot": draft["policy_snapshot"], "plan_hash": draft["plan_hash"], "receipt": draft["receipt"]}
+    checked = design_call("verify-draft-plan", proof)
+    assert checked["verified"] and checked["source_hash"] == draft["source_hash"] and not checked["persisted"]
+    bad_plan = dict(plan, title="Altered")
+    status, _, body = call("tools/call", {"name": "classic-avada-verify-draft-plan", "arguments": dict(proof, plan=bad_plan)})
+    assert status >= 400 or "error" in body or body.get("result", {}).get("isError"), "Tampered draft plan accepted"
+    for invalid in [dict(plan, post_status="publish"), dict(plan, page_id=page_id),
+                    {"title": "Bad", "containers": [{"columns": [{"elements": [{"kind": "text", "content": "[fusion_code]bad[/fusion_code]"}]}]}]}]:
+        status, _, body = call("tools/call", {"name": "classic-avada-preview-draft-page", "arguments": invalid})
+        assert status >= 400 or "error" in body or body.get("result", {}).get("isError"), "Unsafe draft plan accepted"
+    print("Real HTTP MCP draft plan compilation and tamper rejection passed.")
     print("Real HTTP MCP lazy registry initialization, schema discovery, page and attribute previews, and receipt verification passed.")
     print("Real HTTP MCP switch aliases, numeric input preparation and non-mutation passed.")
     raise SystemExit(0)

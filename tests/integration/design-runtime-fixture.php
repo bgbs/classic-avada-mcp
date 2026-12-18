@@ -28,7 +28,7 @@ define('FUSION_BUILDER_VERSION','3.17.3');
 function fusion_builder_map(){}
 add_action('fusion_builder_before_init',static function(){
     $GLOBALS['all_fusion_builder_elements']=[
-        'fusion_title'=>['name'=>'Title','defaults'=>['size'=>'2','text_color'=>'','margin_top_small'=>'','class'=>''],'params'=>[
+        'fusion_title'=>['name'=>'Title','defaults'=>['title_type'=>'text','size'=>'2','text_color'=>'','margin_top_small'=>'','class'=>''],'params'=>[
             ['param_name'=>'size','type'=>'radio_button_set','default'=>'2','value'=>['1'=>'H1','2'=>'H2','3'=>'H3']],
         ]],
         'fusion_text'=>['name'=>'Text','defaults'=>['text_color'=>'','id'=>''],'params'=>[]],
@@ -36,12 +36,12 @@ add_action('fusion_builder_before_init',static function(){
 });
 add_action('fusion_builder_wp_loaded',static function(){
     $GLOBALS['all_fusion_builder_elements']+= [
-        'fusion_builder_container'=>['name'=>'Container','params'=>[
+        'fusion_builder_container'=>['name'=>'Container','defaults'=>['type'=>'flex'],'params'=>[
             ['param_name'=>'padding_top','type'=>'textfield','default'=>'20px'],
             ['param_name'=>'padding_top_small','type'=>'textfield','responsive'=>['small']],
         ]],
         'fusion_builder_row'=>['name'=>'Row','params'=>[]],
-        'fusion_builder_column'=>['name'=>'Column','params'=>[]],
+        'fusion_builder_column'=>['name'=>'Column','defaults'=>['type'=>'1_1','type_small'=>'1_1'],'params'=>[]],
     ];
 });
 function awb_maybe_init_element_maps(){
@@ -52,3 +52,10 @@ function awb_maybe_init_element_maps(){
     do_action('fusion_builder_before_init');
     do_action('fusion_builder_wp_loaded');
 }
+
+// Synthetic render registration: callback must never be executed by preview.
+add_action('init',static function(){
+    foreach(['fusion_builder_container','fusion_builder_row','fusion_builder_column','fusion_title','fusion_text'] as $tag){
+        add_shortcode($tag,static function(){throw new RuntimeException('Preview unexpectedly rendered a shortcode.');});
+    }
+});

@@ -31,6 +31,8 @@ final class AbilityRegistrar {
         'classic-avada/preview-builder-settings',
         'classic-avada/inspect-builder-content',
         'classic-avada/get-element-schemas',
+        'classic-avada/preview-draft-page',
+        'classic-avada/verify-draft-plan',
     ];
 
     public function register_hooks(): void {
@@ -64,6 +66,7 @@ final class AbilityRegistrar {
         $menus = new MenuPreview();
         $settings = new BuilderSettings();
         $content = new BuilderContent();
+        $draft = new DraftPreview();
         $empty = ['type' => 'object', 'properties' => [], 'additionalProperties' => false, 'default' => []];
         $page = [
             'type' => 'object',
@@ -311,6 +314,23 @@ final class AbilityRegistrar {
                     'items'=>['type'=>'string','pattern'=>'^[a-zA-Z0-9_-]{1,160}$']],
             ],'required'=>['elements'],'additionalProperties'=>false],
             static fn($input)=>$inspector->element_schemas($input['elements']));
+
+        $this->register(self::TOOLS[25], 'Preview a new native Avada draft page',
+            'Compile a new structured Flex page from containers, equal-width columns and native Title/Text Blocks. Returns generated source and a signed preview receipt. No arbitrary shortcode, publication or database write.',
+            DraftPreview::input_schema(),static fn($input)=>$draft->preview($input));
+
+        $this->register(self::TOOLS[26], 'Verify a draft plan receipt',
+            'Recompile a new draft proposal against the current reviewed native schema and authenticated identity. Verifies signed receipt, source and policy hashes; no creation or write authorization.',
+            ['type'=>'object','properties'=>[
+                'plan'=>DraftPreview::input_schema(),
+                'policy_snapshot'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                'plan_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                'receipt'=>['type'=>'object','properties'=>[
+                    'signature'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                    'expires_at'=>['type'=>'integer','minimum'=>1],
+                ],'required'=>['signature','expires_at'],'additionalProperties'=>false],
+            ],'required'=>['plan','policy_snapshot','plan_hash','receipt'],'additionalProperties'=>false],
+            static fn($input)=>$draft->verify($input));
     }
 
     private function register(string $name, string $label, string $description, array $input, callable $execute): void {
