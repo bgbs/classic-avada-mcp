@@ -332,7 +332,7 @@ final class AbilityRegistrar {
             'classic-avada',
             'Classic Avada MCP',
             'Read-only Classic Avada discovery (development preview).',
-            defined('AVADA_MCP_VERSION') ? AVADA_MCP_VERSION : '0.4.0-alpha.4',
+            defined('AVADA_MCP_VERSION') ? AVADA_MCP_VERSION : '0.4.0-alpha.5',
             [\WP\MCP\Transport\HttpTransport::class],
             \WP\MCP\Infrastructure\ErrorHandling\ErrorLogMcpErrorHandler::class,
             null,

@@ -1,4 +1,4 @@
-# 0.4.0-alpha.4: licensed staging corrections
+# 0.4.0-alpha.5: native registry initialization
 
 This branch is an experimental development preview, not a production release. The original MIT-licensed v0.3.0 implementation is retained in Git history and its existing source files, but the old REST server and its bearer-token authentication are deliberately not bootstrapped. Existing write tools, page/media tools and third-party legacy registration hooks are not available in this alpha.
 
@@ -73,3 +73,7 @@ Nine new abilities expose the native Layout Builder registry (including separate
 ## Licensed staging corrections
 
 See [testing/STAGING-REPORT.md](testing/STAGING-REPORT.md) and the [alpha.4 staging retest](STAGING.md). Runtime diagnostics expose editor registry readiness, native hook counts and separately registered rendering shortcode names without invoking vendor initialization. Global design previews enforce native field units and normalize switch aliases; unsupported stored values remain protected. Menu preview exclusions and unavailable stored form/off-canvas fields report bounded reason codes. This is a diagnostic/validation update, not a fix for native Builder initialization or a staging compatibility certification. The original PHP namespace remains shared with the inactive upstream plugin: keep that plugin deactivated.
+
+## Native on-demand mapping
+
+The licensed Builder 3.17.3 source review identified the native late-consumer initializer. The MCP now uses it on demand with authentication, version and lifecycle gates; passive context diagnostics remain passive. The REST schema is a bounded projection of native definitions, not full editor-processed parameters. Fail closed if initialization is incomplete or fails. No new tools or persistent writes. See [staging retest](STAGING.md) for evidence and limitations. Form reporting recognizes reviewed legacy types/member-only values and bounded JSON notifications; no form actions or messages are exposed. Boolean transport regressions are included. The namespace is still shared with the inactive upstream plugin.
