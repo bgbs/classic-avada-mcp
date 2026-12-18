@@ -81,3 +81,35 @@ Retest:
 6. Commit report at docs/testing/STAGING-ALPHA6.md. Keep all previews non-persistent; do not create or edit actual site content during this retest. If independent authorized storage access exists, capture scoped before/after storage checks described in WRITE-GATE.md; otherwise document access limitation.
 
 The native group semantics were reviewed in Builder 3.17.3 inc/lib/inc/fusion-app/model-dependencies.js (buildPassedArray and buildFlatPassedArray). The projection never executes native comparison code. Reviewed title/text attributes are based on their native rendering-default identifiers and registry hints, not a complete list of all possible saved representations. No proprietary source is included.
+
+
+## Alpha.7: deterministic native draft planning
+
+The [alpha.6 licensed report](testing/STAGING-ALPHA6.md) confirmed 138 schemas, 3,418 fields, a reduction from 138 to 20 schema requests, 13 of 20 styled nodes eligible, and 17 matching saved-state comparisons. WooCommerce was not loaded, explaining its absent integration-specific definitions in this request context. Independent storage/backup/editor/limited-identity checks remain blocked.
+
+Alpha.7 adds two read-only abilities, preview-draft-page and verify-draft-plan (27 total). They do not create a post, update metadata, render a shortcode, publish a page or grant permission to write. Only the reviewed Builder 3.17.3 context is accepted. The pure compiler takes a structured title and 1–8 Flex containers, each with 1–4 equal-width columns, each containing 1–8 Title/Text Block leaves (48 leaves total). Small columns are explicitly full-width. Plain text is encoded safely; Text Blocks also allow the existing narrow balanced formatting subset. Heading sizes must be present in the live schema. Each of the five required native definitions and render handlers, and the reviewed generated attribute identifiers, must be available. Raw shortcodes, arbitrary attributes, existing page IDs, custom HTML and publishing controls are refused.
+
+Example plan:
+
+```json
+{
+  "title": "MCP staging draft plan",
+  "containers": [
+    {"columns": [
+      {"elements": [{"kind": "title", "content": "Heading", "size": "2"}, {"kind": "text", "content": "<p>Introductory <strong>copy</strong></p>", "format": "rich"}]}
+    ]},
+    {"columns": [
+      {"elements": [{"kind": "text", "content": "Left column"}]},
+      {"elements": [{"kind": "text", "content": "Right column"}]}
+    ]}
+  ]
+}
+```
+
+Retest:
+1. Confirm alpha.7 and 27 read-only abilities. Inspect current native definitions and handler flags for Container, Row, Column, Title and Text Block.
+2. Call preview-draft-page with the synthetic example, then verify-draft-plan with the original plan under the plan key and the returned policy_snapshot, plan_hash and receipt. Verify identical source hash and counts (2 containers/rows, 3 columns, 4 leaves), balanced native structure, explicit flex type, two-column widths and small-screen full width. The preview must report post_status=draft, persisted=false, write_supported=false; verification must report verified=true. Do not create or save the proposed page.
+3. Test repeated plans for deterministic hashes, altered title/contents or receipt, unavailable heading choices, malformed rich text, raw shortcode, extra page_id and post_status=publish inputs. Confirm refusals and existing saved-state snapshots unchanged. Do not expose user content or raw option metadata.
+4. Check dependency_resolution_status and dependency_reference_summary for previously incomplete and unresolved examples. Structural completeness remains distinct from reference resolution and editor evaluation.
+5. Continue the read-only WRITE-GATE prerequisites only with existing authorized hosting access. If the SSH identity is unavailable, record the blocker; do not generate accounts or keys, change site configuration or bypass access controls. Verify backup/restore procedure, limited identity denial and editor behavior where authorized and non-mutating.
+6. Commit sanitized report at docs/testing/STAGING-ALPHA7.md. No actual write test or publishing. The original Avada 7.17.2 target remains separate from this verified 7.17.3 staging suite.

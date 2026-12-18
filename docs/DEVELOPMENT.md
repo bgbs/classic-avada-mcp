@@ -1,4 +1,4 @@
-# 0.4.0-alpha.6: grouped schemas and styled page previews
+# 0.4.0-alpha.7: deterministic draft planning
 
 This branch is an experimental development preview, not a production release. The original MIT-licensed v0.3.0 implementation is retained in Git history and its existing source files, but the old REST server and its bearer-token authentication are deliberately not bootstrapped. Existing write tools, page/media tools and third-party legacy registration hooks are not available in this alpha.
 
@@ -81,3 +81,7 @@ The licensed Builder 3.17.3 source review identified the native late-consumer in
 ## Alpha.6 changes
 
 The server has 25 abilities. A bounded schema batch reduces per-element HTTP initialization overhead. Grouped dependencies preserve Boolean shape, scoped references and dimension components, with unresolved references explicitly identified; no visibility evaluation. Styled Title/Text Block leaves with reviewed native static attribute names may be edited in place using the existing source-preserving preview mechanism. IDs, classes and other retained settings are never reconstructed or changed. Styled relocation, duplication, deletion, unknown/nonempty dynamic or conditional content, and unreviewed attribute formats remain blocked. Native WooCommerce presence and current registration are diagnosed independently of the definition list. See [WRITE-GATE.md](WRITE-GATE.md); no persistent write operations are enabled.
+
+## Alpha.7 additions
+
+The 27 read-only abilities include deterministic preview-draft-page and verify-draft-plan. The compiler produces a bounded native Flex source plan from structured Title/Text Blocks and columns, requires current registered definitions/handlers and heading choices, and verifies exact lossless reconstruction. Signed receipts bind canonical plan input, generated post hash, reviewed policy snapshot, site, user and expiry; they are not write authorization. No database mutation or shortcode execution is performed by the compiler. Dependency expressions now separately report reference-resolution status and counts. Native editor compatibility, backup recovery, independent storage auditing, non-admin checks and the actual writer remain release gates. The old upstream plugin must remain inactive while namespace isolation is unfinished.
