@@ -40,6 +40,13 @@ final class RuntimeContext {
             'builder_api_loaded' => function_exists('fusion_builder_map'),
             'registry_diagnostics' => (new RegistryInspector())->diagnostics(),
             'staging_observed_versions' => self::STAGING_OBSERVED,
+            'integration_context' => [
+                'woocommerce_loaded'=>class_exists('WooCommerce'),
+                'product_post_type_registered'=>function_exists('post_type_exists')?post_type_exists('product'):null,
+                'product_cat_registered'=>function_exists('taxonomy_exists')?taxonomy_exists('product_cat'):null,
+                'product_tag_registered'=>function_exists('taxonomy_exists')?taxonomy_exists('product_tag'):null,
+                'acf_loaded'=>function_exists('acf_get_field'),
+            ],
             'global_options_api_loaded' => is_callable(['Avada_Options', 'get_option_fields']),
             'write_tools_enabled' => false,
             'compatibility_verified' => false,

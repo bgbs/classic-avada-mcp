@@ -23,7 +23,8 @@ final class RegistryInspector {
             $rows[] = [
                 'id' => $name,
                 'label' => $this->label($definition['name'] ?? $name),
-                'param_count' => count($this->parameters($definition)),
+                'param_count' => $this->parameter_count($definition),
+                'render_shortcode_registered'=>function_exists('shortcode_exists')?shortcode_exists($name):null,
             ];
         }
         return $this->page($rows, $input, !empty($rows)) + ['registry_diagnostics'=>$this->diagnostics()];
@@ -54,7 +55,8 @@ final class RegistryInspector {
             'schema_context' => $this->schema_context(),
             'full_editor_processing_verified' => false,
             'parameter_definitions_available' => is_array($definition['params'] ?? null),
-            'stored_attribute_hints' => $this->stored_attribute_hints($definition),
+            'stored_attribute_hints' => $this->stored_attribute_hints($definition,$fields),
+            'render_shortcode_registered'=>function_exists('shortcode_exists')?shortcode_exists($id):null,
             'accepts_children_hint' => in_array($id, ['fusion_builder_container','fusion_builder_row','fusion_builder_column','fusion_builder_row_inner','fusion_builder_column_inner'], true) || (($definition['multi'] ?? '') === 'multi_element_parent'),
         ];
     }
@@ -92,7 +94,7 @@ final class RegistryInspector {
     /** Native rendering defaults and declared parameter/component IDs.
      * Identifiers only: values and editor callbacks are not exposed here.
      */
-    private function stored_attribute_hints(array $definition):array {
+    private function stored_attribute_hints(array $definition,array $fields):array {
         $hints=[];
         $defaults=$definition['defaults']??null;
         if(is_array($defaults)&&count($defaults)<=1000){
@@ -100,7 +102,7 @@ final class RegistryInspector {
                 if($this->identifier($name)&&!$this->sensitive($name)){$hints[$name]=true;}
             }
         }
-        foreach($this->parameters($definition) as $id=>$field){
+        foreach($fields as $id=>$field){
             $hints[$id]=true;
             foreach($field['details']['component_fields']??[] as $component){$hints[$component]=true;}
         }
@@ -288,6 +290,19 @@ final class RegistryInspector {
             if ($this->identifier($tag) && is_array($definition)) { $valid[$tag]=$definition; }
         }
         return $valid;
+    }
+
+    /** Count the same distinct, allowed IDs without projecting every field. */
+    private function parameter_count(array $definition):int {
+        $ids=[];
+        $params=$definition['params']??null;
+        if(!is_array($params)){return 0;}
+        foreach($params as $param){
+            if(!is_array($param)){continue;}
+            $id=$param['param_name']??null;
+            if($this->identifier($id)&&!$this->sensitive($id)){$ids[$id]=true;}
+        }
+        return count($ids);
     }
 
     private function parameters(array $definition): array {

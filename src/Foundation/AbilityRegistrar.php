@@ -128,7 +128,7 @@ final class AbilityRegistrar {
             static fn($input)=>$pagePreview->inspect($input));
 
         $this->register(self::TOOLS[7], 'Preview page edits',
-            'Preview insert, update, replace_text, move, duplicate or remove of registered simple title/text leaves only. Use offsets and hash from inspect-page; no site writes. Text blocks support a narrow balanced rich-text subset; shared or ambiguous layouts are refused.',
+            'Preview insert, update, replace_text, move, duplicate or remove of registered title/text leaves. Existing styled leaves with reviewed native attributes support in-place replacement or heading size updates only. Use offsets and hash from inspect-page; no site writes. Text blocks support a narrow balanced rich-text subset; shared or ambiguous layouts are refused.',
             ['type'=>'object','properties'=>[
                 'page_id'=>['type'=>'integer','minimum'=>1],
                 'source_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
@@ -341,7 +341,7 @@ final class AbilityRegistrar {
             'classic-avada',
             'Classic Avada MCP',
             'Read-only Classic Avada discovery (development preview).',
-            defined('AVADA_MCP_VERSION') ? AVADA_MCP_VERSION : '0.4.0-alpha.5',
+            defined('AVADA_MCP_VERSION') ? AVADA_MCP_VERSION : '0.4.0-alpha.6',
             [\WP\MCP\Transport\HttpTransport::class],
             \WP\MCP\Infrastructure\ErrorHandling\ErrorLogMcpErrorHandler::class,
             null,

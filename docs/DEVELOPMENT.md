@@ -1,4 +1,4 @@
-# 0.4.0-alpha.5: native registry initialization
+# 0.4.0-alpha.6: grouped schemas and styled page previews
 
 This branch is an experimental development preview, not a production release. The original MIT-licensed v0.3.0 implementation is retained in Git history and its existing source files, but the old REST server and its bearer-token authentication are deliberately not bootstrapped. Existing write tools, page/media tools and third-party legacy registration hooks are not available in this alpha.
 
@@ -77,3 +77,7 @@ See [testing/STAGING-REPORT.md](testing/STAGING-REPORT.md) and the [alpha.4 stag
 ## Native on-demand mapping
 
 The licensed Builder 3.17.3 source review identified the native late-consumer initializer. The MCP now uses it on demand with authentication, version and lifecycle gates; passive context diagnostics remain passive. The REST schema is a bounded projection of native definitions, not full editor-processed parameters. Fail closed if initialization is incomplete or fails. No new tools or persistent writes. See [staging retest](STAGING.md) for evidence and limitations. Form reporting recognizes reviewed legacy types/member-only values and bounded JSON notifications; no form actions or messages are exposed. Boolean transport regressions are included. The namespace is still shared with the inactive upstream plugin.
+
+## Alpha.6 changes
+
+The server has 25 abilities. A bounded schema batch reduces per-element HTTP initialization overhead. Grouped dependencies preserve Boolean shape, scoped references and dimension components, with unresolved references explicitly identified; no visibility evaluation. Styled Title/Text Block leaves with reviewed native static attribute names may be edited in place using the existing source-preserving preview mechanism. IDs, classes and other retained settings are never reconstructed or changed. Styled relocation, duplication, deletion, unknown/nonempty dynamic or conditional content, and unreviewed attribute formats remain blocked. Native WooCommerce presence and current registration are diagnosed independently of the definition list. See [WRITE-GATE.md](WRITE-GATE.md); no persistent write operations are enabled.
