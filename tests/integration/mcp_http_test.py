@@ -86,6 +86,7 @@ assert names == {
     "classic-avada-get-builder-settings",
     "classic-avada-preview-builder-settings",
     "classic-avada-inspect-builder-content",
+    "classic-avada-get-element-schemas",
 }, f"Unexpected tool allowlist: {names}"
 if os.environ.get("MCP_DESIGN_FIXTURE") == "1":
     def design_call(name, args):
@@ -128,6 +129,11 @@ if os.environ.get("MCP_DESIGN_FIXTURE") == "1":
     title = design_call("get-element-schema", {"element": "fusion_title"})
     assert title["schema_context"] == "rest_native_definition_projection"
     assert title["fields"][0]["id"] == "size"
+    batch = design_call("get-element-schemas", {"elements": ["fusion_title", "fusion_text", "missing_element"]})
+    assert len(batch["items"]) == 3 and not batch["remaining_ids"]
+    assert batch["items"][0]["schema"] == title
+    assert batch["items"][1]["schema"]["id"] == "fusion_text"
+    assert batch["items"][2]["error"] == "element_unavailable"
     page_id = int(os.environ["MCP_REGISTRY_PAGE_ID"])
     index = design_call("inspect-page", {"page_id": page_id})
     source_hash = index["source_hash"]

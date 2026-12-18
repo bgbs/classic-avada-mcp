@@ -30,6 +30,7 @@ final class AbilityRegistrar {
         'classic-avada/get-builder-settings',
         'classic-avada/preview-builder-settings',
         'classic-avada/inspect-builder-content',
+        'classic-avada/get-element-schemas',
     ];
 
     public function register_hooks(): void {
@@ -302,6 +303,14 @@ final class AbilityRegistrar {
                 'limit'=>['type'=>'integer','minimum'=>1,'maximum'=>100],
             ],'required'=>['family','object_id'],'additionalProperties'=>false],
             static fn($input)=>$content->inspect($input['family'],$input['object_id'],$input['offset']??0,$input['limit']??100));
+
+        $this->register(self::TOOLS[24], 'Get a batch of element schemas',
+            'Retrieve up to eight native schema projections in one request. Response budget is bounded; remaining_ids can be retried. Includes grouped dependency metadata, not condition evaluation.',
+            ['type'=>'object','properties'=>[
+                'elements'=>['type'=>'array','minItems'=>1,'maxItems'=>8,'uniqueItems'=>true,
+                    'items'=>['type'=>'string','pattern'=>'^[a-zA-Z0-9_-]{1,160}$']],
+            ],'required'=>['elements'],'additionalProperties'=>false],
+            static fn($input)=>$inspector->element_schemas($input['elements']));
     }
 
     private function register(string $name, string $label, string $description, array $input, callable $execute): void {

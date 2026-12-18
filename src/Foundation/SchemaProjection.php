@@ -71,7 +71,7 @@ final class SchemaProjection {
         }
         $default = $field['default'] ?? null;
         $is_numeric = in_array($type, ['range','slider','number','numeric'], true);
-        $is_color = in_array($type, ['color','colorpicker','color-alpha','color-alpha-picker'], true);
+        $is_color = in_array($type, ['color','colorpicker','colorpickeralpha','color-alpha','color-alpha-picker'], true);
         $is_dimension = in_array($type, ['dimension','dimension-field','spacing'], true);
         $is_enum = self::design_enum($id) && in_array($type, ['select','radio','radio-buttonset','radio_button_set','buttonset','checkbox','switch','selectgroup'], true);
         $is_toggle = in_array($type, ['switch','toggle'], true);
@@ -120,31 +120,39 @@ final class SchemaProjection {
             }
             $out['keywords']=array_values(array_intersect($keywords,$evidence));
         }
-        // Project only simple dependencies on nonsensitive design controls.
-        $deps = $field['dependency'] ?? $field['dependencies'] ?? $field['required'] ?? [];
-        if (is_array($deps) && count($deps) <= 100) {
-            if (isset($deps['param_name']) || isset($deps['setting']) || isset($deps['field']) || isset($deps['element'])) {
-                $deps = [$deps];
+        // Dimension controls can expose named constituent shortcode attributes.
+        // Project identifiers only, never arbitrary field values/callbacks.
+        if ($is_dimension && is_array($choice) && count($choice)<=32) {
+            $components=[];
+            foreach ($choice as $key=>$value) {
+                if (self::identifier($key) && !self::sensitive($key) &&
+                    preg_match('/_(?:top|right|bottom|left|width|height|top_left|top_right|bottom_left|bottom_right)$/D',$key) &&
+                    is_string($value) && ($value==='' || self::dimension($value))) {
+                    $components[]=$key;
+                }
             }
-            foreach ($deps as $rule) {
-                if (!is_array($rule)) {
-                    continue;
-                }
-                $name = $rule['param_name'] ?? $rule['setting'] ?? $rule['field'] ?? $rule['element'] ?? null;
-                $op = $rule['operator'] ?? $rule['comparison'] ?? null;
-                $value = $rule['value'] ?? null;
-                if (!self::identifier($name) || self::sensitive($name) ||
-                    !in_array($op, ['==','===','!=','!==','>','>=','<','<=','contains','not_contains','in','not_in'], true)) {
-                    continue;
-                }
-                if (is_array($value)) {
-                    if (count($value) > 30 || !array_is_list($value) || count(array_filter($value, [self::class, 'enum_value'])) !== count($value)) {
-                        continue;
+            if ($components!==[]) { $out['component_fields']=$components; }
+        }
+        // Preserve the native Boolean shape. This is metadata, not a visibility
+        // evaluator: the native editor also considers defaults and UI context.
+        if ($out['conditional_metadata_present']) {
+            $deps=$field['dependency']??$field['dependencies']??$field['required']??null;
+            $budget=100;
+            $complete=true;
+            $expression=self::dependency_group($deps,array_key_exists('or',$field),$budget,$complete);
+            $out['dependency_expression']=$expression;
+            $out['dependency_projection_complete']=$complete;
+            $out['dependency_evaluation_supported']=false;
+            // Keep the original flat hint for simple local comparisons only.
+            // Never flatten OR groups or scoped references into a false AND.
+            if (($expression['logic']??null)==='all') {
+                foreach ($expression['children']??[] as $rule) {
+                    if (($rule['kind']??null)==='rule' && ($rule['reference']['scope']??null)==='field') {
+                        $out['dependencies'][]=['field'=>$rule['reference']['field'],'operator'=>$rule['operator'],'value'=>$rule['value']];
                     }
-                } elseif (!self::enum_value($value)) {
-                    continue;
                 }
-                $out['dependencies'][] = ['field' => $name, 'operator' => $op, 'value' => $value];
+            } elseif (isset($expression['children'])) {
+                $out['legacy_flat_dependencies_omitted']=true;
             }
         }
         if (array_key_exists('default', $field) && !array_key_exists('default', $out)) {
@@ -153,4 +161,73 @@ final class SchemaProjection {
         $out['partial_schema'] = true;
         return $out;
     }
+
+    /** Native editor supports flat lists or a single level of condition groups.
+     * The presence (not truthiness) of an or key selects OR.
+     */
+    private static function dependency_group($deps,bool $any,int &$budget,bool &$complete,int $depth=0):array {
+        if (!is_array($deps) || count($deps)>100 || $depth>1) {
+            $complete=false;return ['kind'=>'unknown','reason'=>'unsupported_dependency_shape'];
+        }
+        if (isset($deps['param_name'])||isset($deps['setting'])||isset($deps['field'])||isset($deps['element'])) { $deps=[$deps]; }
+        if (!array_is_list($deps)) { $complete=false;return ['kind'=>'unknown','reason'=>'unsupported_dependency_shape']; }
+        $grouped=isset($deps[0]) && is_array($deps[0]) && array_key_exists('conditions',$deps[0]);
+        $children=[];
+        foreach($deps as $rule) {
+            if(--$budget<0){$complete=false;$children[]=['kind'=>'unknown','reason'=>'projection_limit'];break;}
+            if(!is_array($rule)){$complete=false;$children[]=['kind'=>'unknown','reason'=>'unsupported_rule'];continue;}
+            if($grouped && $depth===0 && array_key_exists('conditions',$rule)){
+                if(array_diff(array_keys($rule),['conditions','or'])!==[]){
+                    $complete=false;$children[]=['kind'=>'unknown','reason'=>'unreviewed_group_metadata'];continue;
+                }
+                $children[]=self::dependency_group($rule['conditions'],array_key_exists('or',$rule),$budget,$complete,1);
+                continue;
+            }
+            if(array_key_exists('conditions',$rule)||$grouped){
+                $complete=false;$children[]=['kind'=>'unknown','reason'=>'mixed_or_nested_group_shape'];continue;
+            }
+            $children[]=self::dependency_rule($rule,$complete);
+        }
+        return ['kind'=>'group','logic'=>$any?'any':'all','children'=>$children];
+    }
+
+    private static function dependency_rule(array $rule,bool &$complete):array {
+        $name=$rule['param_name']??$rule['setting']??$rule['field']??$rule['element']??null;
+        $op=$rule['operator']??$rule['comparison']??null;
+        $value=$rule['value']??null;
+        $param=$rule['param']??null;
+        if(array_diff(array_keys($rule),['param_name','setting','field','element','operator','comparison','value','param'])!==[]){
+            $complete=false;return ['kind'=>'unknown','reason'=>'unreviewed_rule_metadata'];
+        }
+        if(!self::identifier($name)||self::sensitive($name)||
+            !in_array($op,['=','==','===','!=','!==','>','>=','<','<=','contains','not_contains','in','not_in'],true)){
+            $complete=false;return ['kind'=>'unknown','reason'=>'unsupported_or_protected_reference'];
+        }
+        if(is_array($value)){
+            if(count($value)>30||!array_is_list($value)||count(array_filter($value,[self::class,'enum_value']))!==count($value)){
+                $complete=false;return ['kind'=>'unknown','reason'=>'unsupported_comparison_value'];
+            }
+        }elseif(!self::enum_value($value)){
+            $complete=false;return ['kind'=>'unknown','reason'=>'unsupported_comparison_value'];
+        }
+        if($param!==null&&(!self::identifier($param)||self::sensitive($param))){
+            $complete=false;return ['kind'=>'unknown','reason'=>'unsupported_or_protected_reference'];
+        }
+        $ref=['scope'=>'field','field'=>$name];
+        if($name==='fusion_builder_container'){
+            $ref=['scope'=>'ancestor_container','element'=>$name,'field'=>$param??'type'];
+        }elseif(str_starts_with($name,'parent_')){
+            $ref=['scope'=>'parent','field'=>substr($name,7),'native_reference'=>$name];
+        }elseif($name==='_post_type_edited'||$name==='template_type'){
+            $ref=['scope'=>'editor_context','field'=>$name];
+        }elseif($param!==null){
+            $ref=['scope'=>'unresolved_element_parameter','element'=>$name,'field'=>$param];
+            $complete=false;
+        }
+        if(!self::identifier($ref['field'])||self::sensitive($ref['field'])){
+            $complete=false;return ['kind'=>'unknown','reason'=>'unsupported_or_protected_reference'];
+        }
+        return ['kind'=>'rule','reference'=>$ref,'operator'=>$op,'value'=>$value];
+    }
+
 }

@@ -44,6 +44,7 @@ final class RegistryInspector {
 
         $definition = $registry[$id];
         $fields = $this->parameters($definition);
+        $fields = $this->resolve_dependencies($fields);
         return [
             'id' => $id,
             'label' => $this->label($definition['name'] ?? $id),
@@ -55,6 +56,63 @@ final class RegistryInspector {
             'parameter_definitions_available' => is_array($definition['params'] ?? null),
             'accepts_children_hint' => in_array($id, ['fusion_builder_container','fusion_builder_row','fusion_builder_column','fusion_builder_row_inner','fusion_builder_column_inner'], true) || (($definition['multi'] ?? '') === 'multi_element_parent'),
         ];
+    }
+
+    /** Bounded batch; initialize once per request, no persistent cache. */
+    public function element_schemas(array $ids) {
+        if (!array_is_list($ids)||$ids===[]||count($ids)>8) {
+            return new \WP_Error('avada_mcp_schema_batch_invalid','Supply 1–8 unique element IDs.');
+        }
+        $seen=[];
+        foreach($ids as $id){
+            if(!$this->identifier($id)||isset($seen[$id])){
+                return new \WP_Error('avada_mcp_schema_batch_invalid','Supply 1–8 unique element IDs.');
+            }
+            $seen[$id]=true;
+        }
+        $this->ensure_native_registry();
+        if($this->element_registry()===[]){
+            return new \WP_Error('avada_mcp_registry_uninitialized','Native Builder element definitions are unavailable.');
+        }
+        $items=[];$bytes=0;$remaining=[];
+        foreach($ids as $id){
+            $value=$this->element_schema($id);
+            $item=is_array($value)?['id'=>$id,'schema'=>$value]:['id'=>$id,'error'=>'element_unavailable'];
+            $encoded=json_encode($item,JSON_INVALID_UTF8_SUBSTITUTE);
+            if(!is_string($encoded)||strlen($encoded)>180000){
+                $items[]=['id'=>$id,'error'=>'schema_exceeds_batch_budget'];continue;
+            }
+            if($bytes+strlen($encoded)>180000){$remaining[]=$id;continue;}
+            $bytes+=strlen($encoded);$items[]=$item;
+        }
+        return ['items'=>$items,'remaining_ids'=>$remaining,'registry_diagnostics'=>$this->diagnostics(),'metadata_only'=>true];
+    }
+
+    private function resolve_dependencies(array $fields):array {
+        $components=[];
+        foreach($fields as $id=>$field){
+            foreach($field['details']['component_fields']??[] as $component){
+                $components[$component][]=$id;
+            }
+        }
+        foreach($fields as &$field){
+            if(!isset($field['details']['dependency_expression'])){continue;}
+            $resolve=function(array $node) use (&$resolve,$fields,$components):array {
+                if(($node['kind']??null)==='group'){
+                    $node['children']=array_map($resolve,$node['children']);
+                }elseif(($node['kind']??null)==='rule'&&($node['reference']['scope']??null)==='field'){
+                    $id=$node['reference']['field'];
+                    if(isset($fields[$id])){$node['reference']['resolution']='local_field';}
+                    elseif(count($components[$id]??[])===1){
+                        $node['reference']['resolution']='composite_component';
+                        $node['reference']['component_of']=$components[$id][0];
+                    }else{$node['reference']['resolution']='unresolved_in_rest_projection';}
+                }
+                return $node;
+            };
+            $field['details']['dependency_expression']=$resolve($field['details']['dependency_expression']);
+        }
+        unset($field);return $fields;
     }
 
     public function list_global_options(array $input = []): array {
