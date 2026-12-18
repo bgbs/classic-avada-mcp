@@ -12,11 +12,11 @@ final class PagePreview {
         $p=PageAccess::get($id,true);
         if(is_wp_error($p)){return $p;}
         $registry=new RegistryInspector();
-        $leaves=[];$sizes=[];
+        $leaves=[];$sizes=[];$hints=[];
         foreach(['fusion_title','fusion_text'] as $tag){
             $schema=$registry->element_schema($tag);
             if(!is_array($schema)){continue;}
-            $leaves[]=$tag;
+            $leaves[]=$tag;$hints[$tag]=$schema['stored_attribute_hints']??[];
             if($tag==='fusion_title'){
                 foreach($schema['fields'] as $field){
                     if($field['id']!=='size'){continue;}
@@ -25,7 +25,7 @@ final class PagePreview {
             }
         }
         if($leaves===[]){return new \WP_Error('avada_mcp_page_unavailable','Required native element registry unavailable.');}
-        return ['post'=>$p,'editor'=>new StructuralEditor($p->post_content,$leaves,$sizes)];
+        return ['post'=>$p,'editor'=>new StructuralEditor($p->post_content,$leaves,$sizes,$hints)];
     }
 
     public function inspect(array $input){

@@ -21,12 +21,14 @@ final class StructuralEditor {
     private LosslessDocument $doc;
     private array $tokens;
     private array $offsets = [];
+    private array $preserve_fields=[];
 
-    public function __construct(private string $source, array $leaves, array $title_sizes = []) {
+    public function __construct(private string $source, array $leaves, array $title_sizes = [], array $native_attribute_hints = []) {
         $this->sizes=array_values(array_intersect(['1','2','3','4','5','6'],$title_sizes));
         $this->map=array_fill_keys(self::STRUCTURES,[]);
         foreach(array_intersect(['fusion_title','fusion_text'],$leaves) as $leaf) {
             $this->map[$leaf]=$leaf==='fusion_title'&&$this->sizes!==[]?['size']:[];
+            $this->preserve_fields[$leaf]=array_fill_keys(array_filter($native_attribute_hints[$leaf]??[],'is_string'),true);
         }
         $this->doc=LosslessDocument::parse($source,$this->map);
         $this->tokens=$this->doc->tokens();
@@ -54,9 +56,12 @@ final class StructuralEditor {
                         $row['text_preview']=function_exists('mb_substr')?mb_substr($leaf['text'],0,160):substr($leaf['text'],0,160);
                         if(preg_match('//u',$row['text_preview'])!==1){$row['text_preview']='';}
                         $row['attributes']=$leaf['attributes'];
+                        $row['supported_operations']=$leaf['operations'];
+                        $row['preserved_attribute_names']=$leaf['preserved_attribute_names'];
                     }
                 } catch(RuntimeException|InvalidArgumentException $e) {
-                    // Unsupported structures remain visible, but not editable.
+                    // All these errors originate in our bounded validators.
+                    $row['preview_blocker']=$e->getMessage();
                 }
             }
             $rows[]=$row;
@@ -92,6 +97,9 @@ final class StructuralEditor {
             if(array_diff(array_keys($op),$keys)!==[]){throw new InvalidArgumentException('Unexpected operation field.');}
             $target=$kind==='insert'?null:$this->node($op['target']??null);
             $leaf=$target===null?null:$this->leaf($target);
+            if($leaf!==null&&!in_array($kind,$leaf['operations'],true)){
+                throw new RuntimeException('Operation is not supported for this leaf; styled elements permit only guarded in-place edits.');
+            }
             $anchor=null;
             if(in_array($kind,['insert','move','duplicate'],true)){
                 $column=$this->node($op['column']??null);
@@ -217,21 +225,54 @@ final class StructuralEditor {
         }
         $this->column($t['parent']);
         $this->unshared($t);
-        $attr=trim($t['attribute_source']);
-        $attributes=[];
-        if($attr!==''){
-            if($t['tag']!=='fusion_title'||!preg_match('/^size\s*=\s*(?:"([1-6])"|\'([1-6])\'|([1-6]))$/D',$attr,$m)){
+        $spans=$this->doc->attribute_spans($t['start']);
+        $attributes=[];$preserved=[];$styled=false;
+        foreach($spans as $name=>$span){
+            $value=substr($this->source,$span['start'],$span['end']-$span['start']);
+            if($name==='size'&&$t['tag']==='fusion_title'){
+                if(!in_array($value,$this->sizes,true)){throw new RuntimeException('Title size not in reviewed registered choices.');}
+                $attributes['size']=$value;continue;
+            }
+            if(!isset($this->preserve_fields[$t['tag']][$name])||!$this->can_preserve($t['tag'],$name,$value)){
                 throw new RuntimeException('Leaf has unsupported or potentially shared attributes.');
             }
-            $size=($m[1]??'')!==''?$m[1]:(($m[2]??'')!==''?$m[2]:($m[3]??''));
-            if(!in_array($size,$this->sizes,true)){throw new RuntimeException('Title size not in registered choices.');}
-            $attributes=['size'=>$size];
+            $preserved[]=$name;$styled=true;
         }
+        $operations=['replace_text'];
+        if(isset($attributes['size'])){$operations[]='update';}
+        if(!$styled){$operations=array_merge($operations,['move','duplicate','remove']);}
         $close=$this->tokens[$t['pair']];
         $text=substr($this->source,$t['end'],$close['start']-$t['end']);
         if(!$this->valid_text($t['tag'],$text)){throw new RuntimeException('Leaf has unapproved markup, nesting or unsupported text.');}
         return ['tag'=>$t['tag'],'start'=>$t['start'],'end'=>$close['end'],
-            'raw'=>substr($this->source,$t['start'],$close['end']-$t['start']),'text'=>$text,'attributes'=>$attributes];
+            'raw'=>substr($this->source,$t['start'],$close['end']-$t['start']),'text'=>$text,'attributes'=>$attributes,
+            'operations'=>$operations,'preserved_attribute_names'=>$preserved];
+    }
+
+    /**
+     * Read-only, source-reviewed static appearance attributes. The value is
+     * retained exactly, never reconstructed, evaluated or copied elsewhere.
+     * Native defaults/parameter hints must also identify the attribute.
+     */
+    private function can_preserve(string $tag,string $name,string $value):bool {
+        if(strlen($value)>512||preg_match('//u',$value)!==1||preg_match('/[\x00-\x1f\x7f<>\[\]\\\\]/',$value)){return false;}
+        // A disabled option may be explicitly stored as empty. Nonempty
+        // conditional, dynamic, arbitrary HTML, link and style-code payloads
+        // remain protected, even when registered.
+        if(in_array($name,['logics','html_attributes','link_attributes','style_tag','link_url','before_text','after_text','rotation_text','highlight_text'],true)){
+            return $value==='';
+        }
+        if($name==='title_type'){return $tag==='fusion_title'&&in_array($value,['','text'],true);}
+        if($name==='title_link'){return $tag==='fusion_title'&&in_array($value,['','off','no','0'],true);}
+        if($name==='link_target'){return $tag==='fusion_title'&&in_array($value,['','_self','_blank'],true);}
+        // Preserve CSS selectors/IDs in place, never duplicate or relocate.
+        if($name==='class'||$name==='id'){return preg_match('/^[A-Za-z0-9_ -]*$/D',$value)===1;}
+        if(preg_match('/^(?:margin_(?:top|right|bottom|left)|width|min_width|max_width|content_align|content_alignment|font_size|line_height|letter_spacing)(?:_(?:medium|small|mobile))?$/D',$name)){return true;}
+        if(in_array($name,['text_color','text_transform','hide_on_mobile','sticky_display','animation_type','animation_direction','animation_offset','animation_speed','animation_delay','animation_color','responsive_typography'],true)){return true;}
+        if($tag==='fusion_title'){
+            return in_array($name,['fusion_font_family_title_font','fusion_font_variant_title_font','style_type','sep_color','link_color','link_hover_color','text_shadow','text_shadow_blur','text_shadow_color','text_shadow_horizontal','text_shadow_vertical','text_stroke','text_stroke_size','text_stroke_color','text_overflow','gradient_font','gradient_start_color','gradient_end_color','gradient_start_position','gradient_end_position','gradient_type','radial_direction','linear_angle'],true);
+        }
+        return $tag==='fusion_text'&&in_array($name,['fusion_font_family_text_font','fusion_font_variant_text_font','columns','column_min_width','column_spacing','rule_color','rule_size','rule_style','disable_idd','user_select'],true);
     }
 
     private function anchor(int $column,$before):int {

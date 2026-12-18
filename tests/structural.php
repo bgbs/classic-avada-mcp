@@ -56,4 +56,33 @@ check(str_contains($richMoved['source'],$rich),'Approved rich text did not survi
 foreach(['<script>x</script>','<strong onclick="bad">X</strong>','<b><i>x</b></i>','[fusion_text]x','<a href="https://example.test">X</a>'] as $bad){
     rejected(fn()=>$editor->preview($hash,[['op'=>'replace_text','target'=>$bb,'text'=>$bad]]),'Unsafe rich text accepted.');
 }
+$styledTitle='[fusion_title size = "2" text_color="var(--awb-color5)" margin_top_small="10px" class="hero-title" title_type="text" logics=""]Welcome[/fusion_title]';
+$styledText='[fusion_text columns="1" text_color="#123456" id="intro-copy"]<p>Old <strong>copy</strong></p>[/fusion_text]';
+$styledSource=str_replace([$a,$b],[$styledTitle,$styledText],$source);
+$hints=['fusion_title'=>['size','text_color','margin_top_small','class','title_type','logics','dynamic_params'],'fusion_text'=>['columns','text_color','id']];
+$se=new StructuralEditor($styledSource,['fusion_title','fusion_text'],['2','3','4'],$hints);
+$si=$se->inspect();$sa=strpos($styledSource,$styledTitle);$sb=strpos($styledSource,$styledText);
+$sr=array_column($si['items'],null,'offset');
+check($sr[$sa]['targetable']&&$sr[$sa]['supported_operations']===['replace_text','update']&&in_array('margin_top_small',$sr[$sa]['preserved_attribute_names'],true),'Styled title not indexed safely.');
+check($sr[$sb]['supported_operations']===['replace_text'],'Styled text incorrectly permits structural moves.');
+$p=$se->preview($si['source_hash'],[['op'=>'replace_text','target'=>$sa,'text'=>'New headline'],['op'=>'replace_text','target'=>$sb,'text'=>'<p>New copy</p>']]);
+check($p['source']===str_replace(['Welcome','<p>Old <strong>copy</strong></p>'],['New headline','<p>New copy</p>'],$styledSource),'Styled replacements changed native attributes or other bytes.');
+$p=$se->preview($si['source_hash'],[['op'=>'update','target'=>$sa,'attribute'=>'size','value'=>'4']]);
+check($p['source']===str_replace('size = "2"','size = "4"',$styledSource),'Styled title update rewrote attributes.');
+foreach(['remove','move','duplicate'] as $op){
+    $o=['op'=>$op,'target'=>$sa];
+    if($op!=='remove'){$o['column']=strpos($styledSource,$col);}
+    rejected(fn()=>$se->preview($si['source_hash'],[$o]),'Styled element structural mutation allowed.');
+}
+foreach([
+    str_replace('title_type="text"','title_type="rotating"',$styledSource),
+    str_replace('logics=""','logics="encoded-rule"',$styledSource),
+    str_replace('logics=""','dynamic_params="opaque-reference"',$styledSource),
+    str_replace('logics=""','unknown_attribute="opaque"',$styledSource),
+    str_replace('logics=""','fusion_global="42"',$styledSource),
+    str_replace('logics=""','html_attributes="opaque-html"',$styledSource)
+] as $bad){
+    $unsafe=new StructuralEditor($bad,['fusion_title','fusion_text'],['2','3','4'],$hints);
+    rejected(fn()=>$unsafe->preview($unsafe->inspect()['source_hash'],[['op'=>'replace_text','target'=>strpos($bad,'[fusion_title'),'text'=>'New']]),'Protected styled content modified.');
+}
 echo "Granular structural preview tests passed.\n";

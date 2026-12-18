@@ -137,7 +137,10 @@ if os.environ.get("MCP_DESIGN_FIXTURE") == "1":
     page_id = int(os.environ["MCP_REGISTRY_PAGE_ID"])
     index = design_call("inspect-page", {"page_id": page_id})
     source_hash = index["source_hash"]
-    text_offset = next(item["offset"] for item in index["items"] if item["element"] == "fusion_text")
+    text_node = next(item for item in index["items"] if item["element"] == "fusion_text")
+    assert text_node["targetable"] and text_node["supported_operations"] == ["replace_text"]
+    assert set(text_node["preserved_attribute_names"]) == {"text_color", "id"}
+    text_offset = text_node["offset"]
     edits = [{"offset": 0, "attribute": "padding_top_small", "value": "15px"}]
     attributes = design_call("inspect-element-attributes", {"page_id": page_id, "offset": 0})
     assert len(attributes["attributes"]) == 2

@@ -54,6 +54,7 @@ final class RegistryInspector {
             'schema_context' => $this->schema_context(),
             'full_editor_processing_verified' => false,
             'parameter_definitions_available' => is_array($definition['params'] ?? null),
+            'stored_attribute_hints' => $this->stored_attribute_hints($definition),
             'accepts_children_hint' => in_array($id, ['fusion_builder_container','fusion_builder_row','fusion_builder_column','fusion_builder_row_inner','fusion_builder_column_inner'], true) || (($definition['multi'] ?? '') === 'multi_element_parent'),
         ];
     }
@@ -86,6 +87,25 @@ final class RegistryInspector {
             $bytes+=strlen($encoded);$items[]=$item;
         }
         return ['items'=>$items,'remaining_ids'=>$remaining,'registry_diagnostics'=>$this->diagnostics(),'metadata_only'=>true];
+    }
+
+    /** Native rendering defaults and declared parameter/component IDs.
+     * Identifiers only: values and editor callbacks are not exposed here.
+     */
+    private function stored_attribute_hints(array $definition):array {
+        $hints=[];
+        $defaults=$definition['defaults']??null;
+        if(is_array($defaults)&&count($defaults)<=1000){
+            foreach(array_keys($defaults) as $name){
+                if($this->identifier($name)&&!$this->sensitive($name)){$hints[$name]=true;}
+            }
+        }
+        foreach($this->parameters($definition) as $id=>$field){
+            $hints[$id]=true;
+            foreach($field['details']['component_fields']??[] as $component){$hints[$component]=true;}
+        }
+        $names=array_keys($hints);sort($names,SORT_STRING);
+        return array_slice($names,0,500);
     }
 
     private function resolve_dependencies(array $fields):array {

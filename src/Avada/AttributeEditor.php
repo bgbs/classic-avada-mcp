@@ -47,7 +47,7 @@ final class AttributeEditor {
 
     private function kind(string $name,array $d):?string{
         $type=$d['type']??'';
-        if(in_array($type,['color','colorpicker','color-alpha','color-alpha-picker'],true)){return 'color';}
+        if(in_array($type,['color','colorpicker','colorpickeralpha','color-alpha','color-alpha-picker'],true)){return 'color';}
         if(in_array($type,['dimension','dimension-field','spacing'],true)){return 'dimension';}
         if(in_array($type,['range','slider','number','numeric'],true)&&isset($d['constraints']['min'],$d['constraints']['max'])){return 'number';}
         if(in_array($type,['select','radio','radio-buttonset','radio_button_set','buttonset','selectgroup','switch'],true)&&!empty($d['choices'])){return 'choice';}
