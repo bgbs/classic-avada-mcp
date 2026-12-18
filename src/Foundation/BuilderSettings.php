@@ -45,9 +45,9 @@ final class BuilderSettings {
         'step_type'=>['enum',['above','below']],
         'form_confirmation_type'=>['list',['message','redirect','reload']],
         'redirect_timeout'=>['integer',0,5000,100],
-        'member_only_form'=>self::ONOFF,'form_type'=>['enum',['ajax','post']],
+        'member_only_form'=>['enum',['0','1','yes','no']],'form_type'=>['enum',['ajax','post','database','email','database_email','url']],
         'method'=>['enum',['post','get']],
-        'form_actions'=>['list',['database','url','mailchimp','hubspot','off-canvas','login','register','lost_password','reset_password']],
+        'form_actions'=>['list',['database','email','url','mailchimp','hubspot','off-canvas','login','register','lost_password','reset_password']],
         'notifications_enabled'=>self::ONOFF,'notifications'=>['notification_summary'],
         'privacy_store_ip_ua'=>self::YESNO,
     ];
@@ -114,7 +114,13 @@ final class BuilderSettings {
             return array_is_list($items)&&count($items)<=20&&count(array_filter($items,static fn($x)=>is_string($x)&&in_array($x,$spec[1],true)))===count($items)?$items:null;
         }
         if($spec[0]==='notification_summary'){
-            if(!is_array($v)||count($v)>100){return null;}
+            // Builder 3.17.3 reads notifications from arrays or JSON strings.
+            // Decode only bounded JSON; never return recipients/message fields.
+            if(is_string($v)){
+                if(strlen($v)>1000000){return null;}
+                $v=json_decode($v,true,16);
+            }
+            if(!is_array($v)||!array_is_list($v)||count($v)>100){return null;}
             $count=0;$enabled=0;
             foreach($v as $row){if(!is_array($row)){return null;}$count++;if(in_array($row['notification_status']??null,['1',1,true],true)){$enabled++;}}
             return ['count'=>$count,'explicitly_enabled_count'=>$enabled,'recipient_and_message_data_omitted'=>true];

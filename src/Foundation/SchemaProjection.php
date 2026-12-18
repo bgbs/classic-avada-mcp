@@ -123,14 +123,14 @@ final class SchemaProjection {
         // Project only simple dependencies on nonsensitive design controls.
         $deps = $field['dependency'] ?? $field['dependencies'] ?? $field['required'] ?? [];
         if (is_array($deps) && count($deps) <= 100) {
-            if (isset($deps['param_name']) || isset($deps['setting']) || isset($deps['field'])) {
+            if (isset($deps['param_name']) || isset($deps['setting']) || isset($deps['field']) || isset($deps['element'])) {
                 $deps = [$deps];
             }
             foreach ($deps as $rule) {
                 if (!is_array($rule)) {
                     continue;
                 }
-                $name = $rule['param_name'] ?? $rule['setting'] ?? $rule['field'] ?? null;
+                $name = $rule['param_name'] ?? $rule['setting'] ?? $rule['field'] ?? $rule['element'] ?? null;
                 $op = $rule['operator'] ?? $rule['comparison'] ?? null;
                 $value = $rule['value'] ?? null;
                 if (!self::identifier($name) || self::sensitive($name) ||

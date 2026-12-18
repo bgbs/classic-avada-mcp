@@ -80,7 +80,7 @@ final class AbilityRegistrar {
             $empty, static fn($input = null) => $context->inspect());
 
         $this->register(self::TOOLS[1], 'List builder elements',
-            'Page through the live builder registry without forcing initialization. A false registry_ready means it is unavailable in this request.',
+            'Page through native Builder definitions. On reviewed Builder versions, use the native late-consumer initializer if needed; a false registry_ready indicates unavailable definitions. REST schemas are partial.',
             $page, static fn($input = null) => $inspector->list_elements(is_array($input) ? $input : []));
 
         $this->register(self::TOOLS[2], 'Get element schema',

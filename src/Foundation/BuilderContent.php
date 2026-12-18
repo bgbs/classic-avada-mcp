@@ -15,6 +15,7 @@ final class BuilderContent {
         try{$doc=LosslessDocument::parse($p->post_content);}catch(InvalidArgumentException $e){return BuilderAccess::error('Source exceeds inspection limits.');}
         $tokens=$doc->tokens();$rows=[];$formFields=0;
         $registry=new RegistryInspector();
+        $registry->ensure_native_registry();
         $ready=$registry->diagnostics()['ready'];
         $cache=[];
         foreach($tokens as $i=>$t){
@@ -34,7 +35,7 @@ final class BuilderContent {
         }
         return ['family'=>$family,'object_id'=>$id,'source_hash'=>$doc->hash(),'total'=>count($rows),'offset'=>$offset,
             'items'=>array_slice($rows,max(0,$offset),max(1,min(100,$limit))),'diagnostics'=>$doc->diagnostics(),
-            'editor_registry_ready'=>$ready,'registration_unknown_count'=>count(array_filter($rows,static fn($r)=>$r['registered']===null)),
+            'editor_registry_ready'=>$ready,'registry_diagnostics'=>$registry->diagnostics(),'registration_unknown_count'=>count(array_filter($rows,static fn($r)=>$r['registered']===null)),
             'form_field_candidates'=>$ready?$formFields:null,'field_values_omitted'=>true,'persisted'=>false];
     }
 }

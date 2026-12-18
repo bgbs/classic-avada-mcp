@@ -98,6 +98,12 @@ update_post_meta($form,'_fusion',$formMeta);update_post_meta($panel,'_fusion',$p
 $f=$call('get-builder-settings',['family'=>'forms','object_id'=>$form]);$fo=array_column($f['items'],null,'id');
 special_check($fo['notifications']['value']['count']===1&&$fo['notifications']['value']['explicitly_enabled_count']===1,'Notification summary failed.');
 special_check(!str_contains(json_encode($f),'PRIVATE_'),'Form sensitive configuration leaked.');
+$encodedMeta=['form_type'=>'database_email','member_only_form'=>'yes','notifications'=>wp_json_encode($formMeta['notifications'])]+$formMeta;
+update_post_meta($form,'_fusion',$encodedMeta);
+$legacy=$call('get-builder-settings',['family'=>'forms','object_id'=>$form]);$lo=array_column($legacy['items'],null,'id');
+special_check($lo['form_type']['value']==='database_email'&&$lo['member_only_form']['value']==='yes'&&$lo['notifications']['value']['count']===1,'Reviewed legacy/JSON form formats unavailable.');
+special_check(!$lo['form_type']['preview_supported']&&!$lo['member_only_form']['preview_supported']&&!str_contains(json_encode($legacy),'PRIVATE_'),'Protected form values exposed or editable.');
+update_post_meta($form,'_fusion',$formMeta);
 $preview=$call('preview-builder-settings',['family'=>'forms','object_id'=>$form,'snapshot'=>$f['snapshot'],'changes'=>[['id'=>'form_border_radius','value'=>'8']]]);
 special_check(!$preview['persisted']&&$preview['changes'][0]['after']==='8','Form appearance preview failed.');
 $reject('preview-builder-settings',['family'=>'forms','object_id'=>$form,'snapshot'=>$f['snapshot'],'changes'=>[['id'=>'notifications_enabled','value'=>'0']]]);

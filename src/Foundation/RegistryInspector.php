@@ -3,13 +3,17 @@ declare(strict_types=1);
 namespace AvadaMcp\Foundation;
 
 /**
- * Inspect already-registered schemas. Never trigger builder lifecycle hooks
- * artificially or return raw option stores, callback objects or saved values.
+ * Inspect native definitions, with reviewed lazy initialization for Builder 3.17.3.
+ * Never impersonate an editor screen or manually dispatch vendor hooks.
  */
 final class RegistryInspector {
     private const MAX_PAGE_SIZE = 100;
+    private const REVIEWED_LAZY_VERSIONS = ['3.17.3'];
+    private static bool $attempted = false;
+    private static string $initialization = 'not_requested';
 
     public function list_elements(array $input = []): array {
+        $this->ensure_native_registry();
         $registry = $this->element_registry();
         $rows = [];
         foreach ($registry as $name => $definition) {
@@ -26,6 +30,10 @@ final class RegistryInspector {
     }
 
     public function element_schema(string $id) {
+        if (!$this->identifier($id)) {
+            return new \WP_Error('avada_mcp_element_unavailable', 'Invalid element identifier.');
+        }
+        $this->ensure_native_registry();
         $registry = $this->element_registry();
         if ($registry === []) {
             return new \WP_Error('avada_mcp_registry_uninitialized', 'Native Builder element definitions are unavailable in this request. Inspect registry_diagnostics via get-context or list-elements.');
@@ -42,6 +50,8 @@ final class RegistryInspector {
             'fields' => array_values($fields),
             'metadata_only' => true,
             'schema_coverage' => 'partial_native_projection',
+            'schema_context' => $this->schema_context(),
+            'full_editor_processing_verified' => false,
             'parameter_definitions_available' => is_array($definition['params'] ?? null),
             'accepts_children_hint' => in_array($id, ['fusion_builder_container','fusion_builder_row','fusion_builder_column','fusion_builder_row_inner','fusion_builder_column_inner'], true) || (($definition['multi'] ?? '') === 'multi_element_parent'),
         ];
@@ -92,6 +102,7 @@ final class RegistryInspector {
         sort($shortcodes,SORT_STRING);
         $reason = match(true) {
             !$active => 'classic_theme_inactive',
+            in_array(self::$initialization,['native_helper_failed','incomplete_native_lifecycle'],true) => self::$initialization,
             !$map => 'builder_mapping_api_unavailable',
             !$present => 'registry_global_absent',
             !is_array($raw) => 'registry_global_not_array',
@@ -120,12 +131,75 @@ final class RegistryInspector {
             'render_shortcodes_truncated'=>count($shortcodes)>100,
             'render_shortcodes_are_editor_schemas'=>false,
             'initialization_forced'=>false,
+            'native_helper_available'=>function_exists('awb_maybe_init_element_maps'),
+            'native_helper_reviewed_for_version'=>defined('FUSION_BUILDER_VERSION')&&in_array(FUSION_BUILDER_VERSION,self::REVIEWED_LAZY_VERSIONS,true),
+            'native_initialization_attempted'=>self::$attempted,
+            'native_initialization_result'=>self::$initialization,
+            'schema_context'=>$this->schema_context(),
+            'full_editor_processing_verified'=>false,
         ];
     }
 
+    /**
+     * Builder >=3.15.6 documents a native late-consumer helper. Only the
+     * installed 3.17.3 implementation has been reviewed for this alpha.
+     * Do not run it at plugin boot, during authentication, or for context
+     * diagnostics. No manual hook dispatch, fake pagenow, or persistent cache.
+     */
+    public function ensure_native_registry(): void {
+        if ($this->element_registry() !== [] || self::$attempted) { return; }
+        if (strtolower(get_template()) !== 'avada' || !function_exists('fusion_builder_map')) { return; }
+        if (!is_user_logged_in() || !current_user_can('manage_options')) {
+            self::$initialization='permission_denied'; return;
+        }
+        if (function_exists('ms_is_switched') && ms_is_switched()) {
+            self::$initialization='switched_site_context'; return;
+        }
+        if (!function_exists('awb_maybe_init_element_maps')) {
+            self::$initialization='native_helper_unavailable'; return;
+        }
+        if (!defined('FUSION_BUILDER_VERSION') || !in_array(FUSION_BUILDER_VERSION,self::REVIEWED_LAZY_VERSIONS,true)) {
+            self::$initialization='builder_version_not_reviewed_for_lazy_init'; return;
+        }
+        if (!function_exists('did_action') || did_action('wp_loaded')<1) {
+            self::$initialization='wordpress_lifecycle_not_ready'; return;
+        }
+        $raw=$GLOBALS['all_fusion_builder_elements']??null;
+        if ($raw!==null && (!is_array($raw) || $raw!==[])) {
+            self::$initialization='existing_registry_representation_unsupported'; return;
+        }
+        foreach (['fusion_builder_before_init','fusion_builder_wp_loaded'] as $phase) {
+            if (did_action($phase)===0 && (!function_exists('has_action') || !has_action($phase))) {
+                self::$initialization='native_mapping_callbacks_unavailable'; return;
+            }
+        }
+        self::$attempted=true;
+        self::$initialization='running';
+        try {
+            \awb_maybe_init_element_maps();
+            if (did_action('fusion_builder_before_init')<1 || did_action('fusion_builder_wp_loaded')<1) {
+                self::$initialization='incomplete_native_lifecycle'; return;
+            }
+            self::$initialization=$this->element_registry()!==[]?'native_helper_ready':'native_helper_returned_empty';
+        } catch (\Throwable $e) {
+            // Native/third-party mapping code can fail. Do not export the
+            // exception, filesystem paths, raw definitions or partial state.
+            self::$initialization='native_helper_failed';
+        }
+    }
+
+    private function schema_context(): string {
+        if (defined('REST_REQUEST') && REST_REQUEST) {
+            // The vendor's per-parameter enrichment is editor-context gated.
+            return 'rest_native_definition_projection';
+        }
+        return 'native_definition_projection';
+    }
+
     private function element_registry(): array {
-        // The theme/plugin must initialize its own registry in this context.
-        // Do not forge admin globals or call vendor initialization hooks.
+        // Read native state only. Failed/incomplete initialization must not
+        // make partially built definitions eligible for previews.
+        if (in_array(self::$initialization,['native_helper_failed','incomplete_native_lifecycle'],true)) { return []; }
         if (strtolower(get_template()) !== 'avada' || !function_exists('fusion_builder_map')) {
             return [];
         }
