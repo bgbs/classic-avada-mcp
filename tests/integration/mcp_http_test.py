@@ -87,6 +87,34 @@ assert names == {
     "classic-avada-preview-builder-settings",
     "classic-avada-inspect-builder-content",
 }, f"Unexpected tool allowlist: {names}"
+if os.environ.get("MCP_DESIGN_FIXTURE") == "1":
+    def design_call(name, args):
+        status, _, body = call("tools/call", {"name": "classic-avada-" + name, "arguments": args})
+        assert status == 200 and "result" in body and not body["result"].get("isError"), f"{name} failed: {status} {body}"
+        result = body["result"].get("structuredContent")
+        return result if result is not None else json.loads(body["result"]["content"][0]["text"])
+
+    ids = ["responsive", "mobile_zoom", "site_width"]
+    baseline = design_call("get-global-design", {"ids": ids})
+    assert len(baseline["items"]) == 3
+    for aliases, expected in [([False, 0, 0.0, "0", "off", "no"], "0"), ([True, 1, 1.0, "1", "on", "yes"], "1")]:
+        for value in aliases:
+            result = design_call("preview-global-design", {
+                "snapshot": baseline["snapshot"],
+                "changes": [{"id": field, "value": value} for field in ids[:2]]
+            })
+            assert [change["after"] for change in result["changes"]] == [expected, expected], f"Wrong normalization for {value!r}"
+            assert not result["persisted"]
+    for value in [0.5, 2, -1, "0.0", "1.0", "maybe"]:
+        for field in ids[:2]:
+            status, _, body = call("tools/call", {"name": "classic-avada-preview-global-design", "arguments": {
+                "snapshot": baseline["snapshot"], "changes": [{"id": field, "value": value}]
+            }})
+            assert status >= 400 or "error" in body or body.get("result", {}).get("isError"), f"Invalid alias accepted: {value!r}"
+    assert design_call("get-global-design", {"ids": ids}) == baseline, "HTTP preview changed visible design state"
+    print("Real HTTP MCP switch aliases, numeric input preparation and non-mutation passed.")
+    raise SystemExit(0)
+
 status, _, body = call("tools/call", {"name": "classic-avada-get-context", "arguments": {}})
 assert status == 200 and "result" in body and not body["result"].get("isError"), f"Context failed: {status} {body}"
 result = body["result"].get("structuredContent")

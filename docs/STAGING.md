@@ -37,3 +37,12 @@ Alpha.4 diagnoses the empty REST-context editor registry rather than forcing ven
 Retest site_width (80em must fail if native units are px and %; 80% must succeed); responsive and mobile_zoom (false, 0, "0", "off" and "no" normalize to disabled); read preview_constraints and preview_reason for protected color values; inspect menu preview_blockers and form stored_value_type/value_reason. A normalized Boolean preview is not a verified persistence encoding. Inspect specialized content: registered=null indicates unknown editor registration, independently of render_shortcode_registered. Do not treat a zero or unknown count as proof elements are absent from Avada.
 
 Repeat the exact positive page/attribute previews and their receipt checks only after the native registry is available. Keep all writes disabled until independently verified.
+
+
+## Alpha.4 retest follow-up
+
+[STAGING-RETEST.md](testing/STAGING-RETEST.md) confirms both native Builder actions are registered but unfired in REST, the editor definition global is absent, and 120 rendering shortcodes are registered. Do not treat rendering callbacks as editor schemas. The exact Builder 3.17.3 source gate is still unknown.
+
+The next source audit needs the installed licensed fusion-builder package (and preferably fusion-core) or an authorized read-only editor/SSH trace of the exact version. Obtain it only through the owner's existing licensed files or authorized staging access. Keep any commercial source in the private engineering reference repository, never this public MCP fork. Trace the mapping function, action dispatch sites, context guards, and any supported accessor; record only symbol names, filenames, line references and sanitized behavioral findings here. Do not dispatch vendor hooks or fabricate editor state to guess at the fix.
+
+The numeric Boolean regression is addressed by accepting exact floating-point zero and one as well as the existing strict aliases. The new CI tests exercise actual WP ability execution and HTTP sanitization with synthetic schema data. Fractional values and other numbers remain rejected. Menu Boolean assignments and unreadable stored form/color values remain protected pending native semantics. No licensed retest or persistence claim is made by this change.

@@ -63,13 +63,18 @@ check($bools['items'][0]['normalized_boolean']===true&&$bools['items'][1]['norma
 check($bools['items'][1]['preview_constraints']['normalized_choices']===['1','0'],'Switch choice normalization failed.');
 check(!$bools['items'][2]['preview_supported']&&$bools['items'][2]['preview_reason']==='stored_or_default_value_uninterpretable','Unknown stored color not protected.');
 check($bools['items'][3]['preview_constraints']['units']===['px','%']&&!$bools['items'][4]['preview_supported'],'Field preview policy missing.');
-foreach([false,0,'0','off','no'] as $value){
+foreach([false,0,0.0,'0','off','no'] as $value){
     $p=$design->preview($bools['snapshot'],[['id'=>'responsive','value'=>$value],['id'=>'mobile_zoom','value'=>$value]]);
     check(is_array($p)&&$p['changes'][0]['after']==='0'&&$p['changes'][1]['after']==='0','False/disabled alias failed.');
 }
-foreach([true,1,'1','on','yes'] as $value){
+foreach([true,1,1.0,'1','on','yes'] as $value){
     $p=$design->preview($bools['snapshot'],[['id'=>'mobile_zoom','value'=>$value]]);
     check(is_array($p)&&$p['changes'][0]['after']==='1','Enabled alias failed.');
+}
+foreach([0.5,2,-1,2.0,'0.0','1.0','maybe',''] as $bad){
+    foreach(['responsive','mobile_zoom'] as $id){
+        check($design->preview($bools['snapshot'],[['id'=>$id,'value'=>$bad]]) instanceof WP_Error,'Non-binary switch value accepted.');
+    }
 }
 foreach(['80em','80rem','auto','inherit','100'] as $bad){
     check($design->preview($bools['snapshot'],[['id'=>'site_width','value'=>$bad]]) instanceof WP_Error,'Unadvertised site width unit or keyword accepted.');

@@ -207,8 +207,9 @@ final class GlobalDesign {
     }
 
     private function boolean($value):?bool {
-        if(in_array($value,[true,1,'1','yes','on'],true)){return true;}
-        if(in_array($value,[false,0,'0','no','off'],true)){return false;}
+        // WordPress REST input preparation may cast schema numbers to floats.
+        if(in_array($value,[true,1,1.0,'1','yes','on'],true)){return true;}
+        if(in_array($value,[false,0,0.0,'0','no','off'],true)){return false;}
         return null;
     }
 

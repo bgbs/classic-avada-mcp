@@ -20,3 +20,11 @@ python3 -I tests/integration/mcp_http_test.py
 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/preview-fixture.php"
 
 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/specialized-fixture.php"
+
+# Install the synthetic design schema only in this disposable CI environment.
+# Run through the real Abilities API and HTTP adapter, not just direct PHP.
+mkdir -p "$root/wp-content/mu-plugins"
+cp "$GITHUB_WORKSPACE/tests/integration/design-runtime-fixture.php" "$root/wp-content/mu-plugins/classic-avada-ci-design.php"
+wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/design-ability.php"
+MCP_DESIGN_FIXTURE=1 python3 -I tests/integration/mcp_http_test.py
+wp --path="$root" eval 'if ( get_option("fusion_options") !== ["responsive"=>"1","mobile_zoom"=>"on","site_width"=>"1200px","unrelated_fixture"=>"keep"] ) { throw new RuntimeException("HTTP preview mutated actual option storage."); }'
