@@ -26,3 +26,14 @@ Run each read/preview using an admin and verify denied access with a non-admin a
 ## Separate later write gate
 
 No write tool is registered by this development version. Before enabling writes, implement a native save and rollback strategy, verify concurrency and edit locks, snapshot all necessary metadata (not just WordPress revisions), test editor save/reopen and responsive rendering, and invalidate only required caches. A successful read-only connection or synthetic CI run does not certify write compatibility.
+
+
+## Alpha.4 retest: licensed staging findings
+
+Baseline report: [STAGING-REPORT.md](testing/STAGING-REPORT.md), commit 212b394. The tested installation actually ran Avada 7.17.3, Builder 3.17.3 and Core 5.17.3. The original target 7.17.2 remains a separate test target; neither patch set is certified.
+
+Alpha.4 diagnoses the empty REST-context editor registry rather than forcing vendor hooks. Before any proposed initialization fix, run get-context and list-elements and record registry_diagnostics (including type/count, native hook firing/callback presence and rendering shortcode count). Compare with the actual editor context if authorized read-only source/diagnostic access is available. Trace the installed Builder's mapping function, native registry initialization and any supported read-only accessor; identify precisely which context gate prevents the registry from populating. Do not artificially dispatch vendor lifecycle hooks, modify globals, expose proprietary source, change credentials or disable authentication. If only MCP is available, report that native source tracing remains blocked.
+
+Retest site_width (80em must fail if native units are px and %; 80% must succeed); responsive and mobile_zoom (false, 0, "0", "off" and "no" normalize to disabled); read preview_constraints and preview_reason for protected color values; inspect menu preview_blockers and form stored_value_type/value_reason. A normalized Boolean preview is not a verified persistence encoding. Inspect specialized content: registered=null indicates unknown editor registration, independently of render_shortcode_registered. Do not treat a zero or unknown count as proof elements are absent from Avada.
+
+Repeat the exact positive page/attribute previews and their receipt checks only after the native registry is available. Keep all writes disabled until independently verified.

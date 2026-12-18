@@ -1,4 +1,4 @@
-# 0.4.0-alpha.3: specialized builder previews
+# 0.4.0-alpha.4: licensed staging corrections
 
 This branch is an experimental development preview, not a production release. The original MIT-licensed v0.3.0 implementation is retained in Git history and its existing source files, but the old REST server and its bearer-token authentication are deliberately not bootstrapped. Existing write tools, page/media tools and third-party legacy registration hooks are not available in this alpha.
 
@@ -69,3 +69,7 @@ The fifteenth ability, `classic-avada/verify-change-receipt`, regenerates the va
 ## Specialized builder services
 
 Nine new abilities expose the native Layout Builder registry (including separately stored Global Layout), its registered condition catalog and guarded assignment/condition previews; classic navigation menu hierarchy, selected Avada metadata and top-level reusable Mega Menu assignment previews; reviewed Form and Off Canvas stored settings and scalar design/trigger previews; and structure-only inspection for specialized objects including registered Post Cards. Layout slots are verified by native taxonomy and targets must be published and authorized. Child-condition additions, effective page resolution, complete form field schema/validation and notification management, arbitrary menu edits, and structured Off Canvas condition editing are not supported. Form submission records, recipient/message values, integration URLs and headers are never returned. All previews are non-persistent. Public integration tests use synthetic native-shaped APIs with real WordPress storage; licensed runtime checks remain mandatory.
+
+## Licensed staging corrections
+
+See [testing/STAGING-REPORT.md](testing/STAGING-REPORT.md) and the [alpha.4 staging retest](STAGING.md). Runtime diagnostics expose editor registry readiness, native hook counts and separately registered rendering shortcode names without invoking vendor initialization. Global design previews enforce native field units and normalize switch aliases; unsupported stored values remain protected. Menu preview exclusions and unavailable stored form/off-canvas fields report bounded reason codes. This is a diagnostic/validation update, not a fix for native Builder initialization or a staging compatibility certification. The original PHP namespace remains shared with the inactive upstream plugin: keep that plugin deactivated.
