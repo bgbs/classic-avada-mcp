@@ -15,6 +15,7 @@ final class BuilderContent {
         try{$doc=LosslessDocument::parse($p->post_content);}catch(InvalidArgumentException $e){return BuilderAccess::error('Source exceeds inspection limits.');}
         $tokens=$doc->tokens();$rows=[];$formFields=0;
         $registry=new RegistryInspector();
+        $ready=$registry->diagnostics()['ready'];
         $cache=[];
         foreach($tokens as $i=>$t){
             if(!in_array($t['kind'],['open','single'],true)){continue;}
@@ -22,15 +23,18 @@ final class BuilderContent {
             if(!SchemaProjection::identifier($tag)||!(str_starts_with($tag,'fusion_')||str_starts_with($tag,'awb_'))){continue;}
             if(!array_key_exists($tag,$cache)){
                 // Avoid calling a large schema registry once for every repeated node.
-                $cache[$tag]=count($cache)<200?is_array($registry->element_schema($tag)):false;
+                $cache[$tag]=$ready&&count($cache)<200?is_array($registry->element_schema($tag)):null;
             }
-            $parent=$t['parent'];$isField=$family==='forms'&&str_starts_with($tag,'fusion_form_')&&$cache[$tag];
+            $parent=$t['parent'];$isField=$family==='forms'&&str_starts_with($tag,'fusion_form_')?$cache[$tag]:false;
             if($isField){$formFields++;}
             $rows[]=['element'=>$tag,'offset'=>$t['start'],'parent_offset'=>$parent===null?null:$tokens[$parent]['start'],
-                'registered'=>$cache[$tag],'form_field_candidate'=>$isField];
+                'registered'=>$cache[$tag],
+                'render_shortcode_registered'=>function_exists('shortcode_exists')?shortcode_exists($tag):null,
+                'form_field_candidate'=>$isField];
         }
         return ['family'=>$family,'object_id'=>$id,'source_hash'=>$doc->hash(),'total'=>count($rows),'offset'=>$offset,
             'items'=>array_slice($rows,max(0,$offset),max(1,min(100,$limit))),'diagnostics'=>$doc->diagnostics(),
-            'form_field_candidates'=>$formFields,'field_values_omitted'=>true,'persisted'=>false];
+            'editor_registry_ready'=>$ready,'registration_unknown_count'=>count(array_filter($rows,static fn($r)=>$r['registered']===null)),
+            'form_field_candidates'=>$ready?$formFields:null,'field_values_omitted'=>true,'persisted'=>false];
     }
 }

@@ -94,6 +94,15 @@ check(!$context['core']['installed'] && !$context['write_tools_enabled'] && !$co
 
 $inspector = new RegistryInspector();
 check(!$inspector->list_elements()['registry_ready'], 'Empty registry must be reported as unavailable.');
+check($inspector->diagnostics()['reason']==='registry_global_absent','Absent registry reason not reported.');
+$GLOBALS['shortcode_tags']=['fusion_title'=>static fn()=>null,'third_party'=>static fn()=>null];
+$GLOBALS['all_fusion_builder_elements']=[];
+check($inspector->diagnostics()['reason']==='registry_global_empty'&&$inspector->diagnostics()['render_shortcode_count']===1,'Empty schema registry must be distinguished from rendering callbacks.');
+check($inspector->element_schema('fusion_title')->code==='avada_mcp_registry_uninitialized','Uninitialized registry incorrectly treated as missing element.');
+$GLOBALS['all_fusion_builder_elements']=new stdClass();
+check($inspector->diagnostics()['reason']==='registry_global_not_array','Unexpected registry type not diagnosed.');
+$GLOBALS['all_fusion_builder_elements']=['invalid'=>'not a definition'];
+check($inspector->diagnostics()['reason']==='no_valid_definition_entries'&&!$inspector->list_elements()['registry_ready'],'Invalid definition rows accepted.');
 $GLOBALS['all_fusion_builder_elements'] = [
     'fusion_title' => ['name' => '<b>Title</b>', 'params' => [
         ['param_name' => 'size', 'type' => 'select', 'default' => '1', 'value' => ['1' => 'H1']],
@@ -109,7 +118,8 @@ check($inspector->list_elements(['offset' => 100])['next_offset'] === null, 'Out
 $schema = $inspector->element_schema('fusion_title');
 check($schema['label'] === 'Title' && count($schema['fields']) === 1, 'Schema or secret field filtering failed.');
 check($schema['fields'][0]['has_default'] && $schema['fields'][0]['details']['default'] === '1', 'Design default projection failed.');
-check($inspector->element_schema('missing') instanceof WP_Error, 'Missing element must fail explicitly.');
+check($inspector->element_schema('missing')->code==='avada_mcp_element_unavailable', 'Missing element must fail explicitly after registry is ready.');
+check($inspector->diagnostics()['ready']&&$inspector->diagnostics()['valid_definition_count']===2&&!$inspector->diagnostics()['initialization_forced'],'Ready registry diagnostics failed.');
 $options = $inspector->list_global_options();
 check($options['total'] === 2 && strpos(json_encode($options), 'TEST_SECRET') === false, 'Global option secret filtering failed.');
 check($inspector->list_global_options(['search' => 'width'])['total'] === 1, 'Global option search failed.');

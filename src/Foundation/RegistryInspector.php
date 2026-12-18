@@ -22,11 +22,14 @@ final class RegistryInspector {
                 'param_count' => count($this->parameters($definition)),
             ];
         }
-        return $this->page($rows, $input, !empty($registry));
+        return $this->page($rows, $input, !empty($rows)) + ['registry_diagnostics'=>$this->diagnostics()];
     }
 
     public function element_schema(string $id) {
         $registry = $this->element_registry();
+        if ($registry === []) {
+            return new \WP_Error('avada_mcp_registry_uninitialized', 'Native Builder element definitions are unavailable in this request. Inspect registry_diagnostics via get-context or list-elements.');
+        }
         if (!$this->identifier($id) || !isset($registry[$id]) || !is_array($registry[$id])) {
             return new \WP_Error('avada_mcp_element_unavailable', 'Element not found in the current runtime registry.');
         }
@@ -39,6 +42,7 @@ final class RegistryInspector {
             'fields' => array_values($fields),
             'metadata_only' => true,
             'schema_coverage' => 'partial_native_projection',
+            'parameter_definitions_available' => is_array($definition['params'] ?? null),
             'accepts_children_hint' => in_array($id, ['fusion_builder_container','fusion_builder_row','fusion_builder_column','fusion_builder_row_inner','fusion_builder_column_inner'], true) || (($definition['multi'] ?? '') === 'multi_element_parent'),
         ];
     }
@@ -66,6 +70,59 @@ final class RegistryInspector {
         return $this->page($rows, $input, is_array($fields) && !empty($fields));
     }
 
+    /**
+     * Bounded runtime evidence, not an initialization routine. WordPress
+     * rendering shortcodes and Builder editor definitions are separate registries.
+     * Never call arbitrary vendor methods or force editor/admin hooks here.
+     */
+    public function diagnostics(): array {
+        $active = strtolower(get_template()) === 'avada';
+        $map = function_exists('fusion_builder_map');
+        $present = array_key_exists('all_fusion_builder_elements', $GLOBALS);
+        $raw = $GLOBALS['all_fusion_builder_elements'] ?? null;
+        $definitions = $this->element_registry();
+        $shortcodes = [];
+        if ($active && is_array($GLOBALS['shortcode_tags'] ?? null)) {
+            foreach ($GLOBALS['shortcode_tags'] as $tag=>$callback) {
+                if ($this->identifier($tag) && (str_starts_with($tag,'fusion_') || str_starts_with($tag,'awb_'))) {
+                    $shortcodes[] = $tag;
+                }
+            }
+        }
+        sort($shortcodes,SORT_STRING);
+        $reason = match(true) {
+            !$active => 'classic_theme_inactive',
+            !$map => 'builder_mapping_api_unavailable',
+            !$present => 'registry_global_absent',
+            !is_array($raw) => 'registry_global_not_array',
+            $raw === [] => 'registry_global_empty',
+            $definitions === [] => 'no_valid_definition_entries',
+            default => 'ready',
+        };
+        $hooks = [];
+        foreach (['plugins_loaded','after_setup_theme','init','wp_loaded','fusion_builder_before_init','fusion_builder_wp_loaded','rest_api_init'] as $name) {
+            $hooks[$name] = [
+                'fired'=>function_exists('did_action')?(int)did_action($name):null,
+                'has_callbacks'=>function_exists('has_action')?(bool)has_action($name):null,
+            ];
+        }
+        return [
+            'ready'=>$reason==='ready',
+            'reason'=>$reason,
+            'registry_global_type'=>$present?get_debug_type($raw):'absent',
+            'raw_entry_count'=>is_array($raw)?count($raw):null,
+            'valid_definition_count'=>count($definitions),
+            'rest_request'=>defined('REST_REQUEST')&&REST_REQUEST,
+            'admin_request'=>function_exists('is_admin')?is_admin():null,
+            'hooks'=>$hooks,
+            'render_shortcode_count'=>count($shortcodes),
+            'render_shortcodes_sample'=>array_slice($shortcodes,0,100),
+            'render_shortcodes_truncated'=>count($shortcodes)>100,
+            'render_shortcodes_are_editor_schemas'=>false,
+            'initialization_forced'=>false,
+        ];
+    }
+
     private function element_registry(): array {
         // The theme/plugin must initialize its own registry in this context.
         // Do not forge admin globals or call vendor initialization hooks.
@@ -73,7 +130,12 @@ final class RegistryInspector {
             return [];
         }
         $registry = $GLOBALS['all_fusion_builder_elements'] ?? [];
-        return is_array($registry) ? $registry : [];
+        if (!is_array($registry)) { return []; }
+        $valid=[];
+        foreach ($registry as $tag=>$definition) {
+            if ($this->identifier($tag) && is_array($definition)) { $valid[$tag]=$definition; }
+        }
+        return $valid;
     }
 
     private function parameters(array $definition): array {

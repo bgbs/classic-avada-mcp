@@ -10,6 +10,9 @@ final class RuntimeContext {
         'core' => '5.17.2',
     ];
 
+    // Observed on licensed staging; not a certified compatibility matrix.
+    public const STAGING_OBSERVED = ['theme'=>'7.17.3','builder'=>'3.17.3','core'=>'5.17.3'];
+
     public function inspect(): array {
         if (!function_exists('get_plugins') || !function_exists('is_plugin_active')) {
             require_once ABSPATH . 'wp-admin/includes/plugin.php';
@@ -35,6 +38,8 @@ final class RuntimeContext {
             'builder' => $this->plugin_status($installed, 'fusion-builder/fusion-builder.php', 'builder'),
             'core' => $this->plugin_status($installed, 'fusion-core/fusion-core.php', 'core'),
             'builder_api_loaded' => function_exists('fusion_builder_map'),
+            'registry_diagnostics' => (new RegistryInspector())->diagnostics(),
+            'staging_observed_versions' => self::STAGING_OBSERVED,
             'global_options_api_loaded' => is_callable(['Avada_Options', 'get_option_fields']),
             'write_tools_enabled' => false,
             'compatibility_verified' => false,
