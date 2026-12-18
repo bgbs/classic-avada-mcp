@@ -12,6 +12,9 @@ class Avada_Options {
     public static function get_option_fields(){
         return [
             'site_width'=>['id'=>'site_width','type'=>'dimension','default'=>'1200px','choices'=>['px','%']],
+            'responsive'=>['id'=>'responsive','type'=>'radio-buttonset','default'=>'1','choices'=>['1'=>'On','0'=>'Off']],
+            'mobile_zoom'=>['id'=>'mobile_zoom','type'=>'switch','default'=>'1','choices'=>['on'=>'On','off'=>'Off']],
+            'link_hover_color'=>['id'=>'link_hover_color','type'=>'color-alpha','default'=>'#123456'],
             'layout'=>['id'=>'layout','type'=>'radio-buttonset','default'=>'wide','choices'=>['wide'=>'Wide','boxed'=>'Boxed']],
             'visibility_small'=>['id'=>'visibility_small','type'=>'slider','default'=>'640','choices'=>['min'=>0,'max'=>2000,'step'=>1]],
             'visibility_medium'=>['id'=>'visibility_medium','type'=>'slider','default'=>'1024','choices'=>['min'=>0,'max'=>2000,'step'=>1]],
@@ -24,7 +27,7 @@ class Avada_Options {
         ];
     }
 }
-$GLOBALS['options']=['site_width'=>'1440px','api_key'=>'SECRET','color_palette'=>['color5'=>['color'=>'#abcdef','label'=>'Brand','secret'=>'SECRET']]];
+$GLOBALS['options']=['site_width'=>'1440px','mobile_zoom'=>'on','link_hover_color'=>'unsupported-native-encoding','api_key'=>'SECRET','color_palette'=>['color5'=>['color'=>'#abcdef','label'=>'Brand','secret'=>'SECRET']]];
 require __DIR__.'/../src/Foundation/SchemaProjection.php';
 require __DIR__.'/../src/Foundation/GlobalDesign.php';
 $schema=SchemaProjection::field('size',['type'=>'select','default'=>'2','value'=>['1'=>'H1','2'=>'H2'],'dependency'=>[['param_name'=>'alignment','operator'=>'==','value'=>'center'],['param_name'=>'api_key','operator'=>'==','value'=>'SECRET']],'responsive'=>true,'dynamic_data'=>true]);
@@ -55,6 +58,28 @@ foreach([
     [['id'=>'layout','value'=>'bad']],
     [['id'=>'layout','value'=>'wide'],['id'=>'layout','value'=>'boxed']],
 ] as $bad){check($design->preview($r['snapshot'],$bad) instanceof WP_Error,'Invalid preview accepted.');}
+$bools=$design->read(['responsive','mobile_zoom','link_hover_color','site_width','color_palette']);
+check($bools['items'][0]['normalized_boolean']===true&&$bools['items'][1]['normalized_boolean']===true,'Boolean read normalization failed.');
+check($bools['items'][1]['preview_constraints']['normalized_choices']===['1','0'],'Switch choice normalization failed.');
+check(!$bools['items'][2]['preview_supported']&&$bools['items'][2]['preview_reason']==='stored_or_default_value_uninterpretable','Unknown stored color not protected.');
+check($bools['items'][3]['preview_constraints']['units']===['px','%']&&!$bools['items'][4]['preview_supported'],'Field preview policy missing.');
+foreach([false,0,'0','off','no'] as $value){
+    $p=$design->preview($bools['snapshot'],[['id'=>'responsive','value'=>$value],['id'=>'mobile_zoom','value'=>$value]]);
+    check(is_array($p)&&$p['changes'][0]['after']==='0'&&$p['changes'][1]['after']==='0','False/disabled alias failed.');
+}
+foreach([true,1,'1','on','yes'] as $value){
+    $p=$design->preview($bools['snapshot'],[['id'=>'mobile_zoom','value'=>$value]]);
+    check(is_array($p)&&$p['changes'][0]['after']==='1','Enabled alias failed.');
+}
+foreach(['80em','80rem','auto','inherit','100'] as $bad){
+    check($design->preview($bools['snapshot'],[['id'=>'site_width','value'=>$bad]]) instanceof WP_Error,'Unadvertised site width unit or keyword accepted.');
+}
+check(is_array($design->preview($bools['snapshot'],[['id'=>'site_width','value'=>'80%']])),'Native percent unit rejected.');
+check($design->preview($bools['snapshot'],[['id'=>'link_hover_color','value'=>'#abcdef']]) instanceof WP_Error,'Unsupported existing color overwritten in preview.');
+$k=SchemaProjection::field('link_decoration_underline_offset',['type'=>'dimension','choices'=>['units'=>['px','em','rem']],'default'=>'auto']);
+check($k['keywords']===['auto']&&$k['units']===['px','em','rem'],'Native default keyword not advertised.');
+$dep=SchemaProjection::field('size',['type'=>'select','dependency'=>[['field'=>'layout','comparison'=>'==','value'=>'wide']]]);
+check($dep['dependencies'][0]['field']==='layout','Native metabox dependency field not recognized.');
 $GLOBALS['options']['site_width']='1500px';
 check($design->preview($r['snapshot'],$changes) instanceof WP_Error,'Stale snapshot accepted.');
 $GLOBALS['theme']='Other';

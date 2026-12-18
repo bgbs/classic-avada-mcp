@@ -76,6 +76,12 @@ special_check(!$proposal['persisted']&&$proposal['changes'][0]['after']===$mega,
 $reject('preview-menu-assignments',['menu_id'=>$menu,'snapshot'=>$m['snapshot'],'changes'=>[['item_id'=>$child,'mega_menu_id'=>$mega]]]);
 $reject('preview-menu-assignments',['menu_id'=>$menu,'snapshot'=>$m['snapshot'],'changes'=>[['item_id'=>$top,'mega_menu_id'=>$card]]]);
 special_check(get_post_meta($top,'_menu_item_fusion_megamenu',true)===$menuMeta,'Menu preview mutated metadata.');
+special_check($m['preview_blockers']===[],'Eligible menu has blockers.');
+update_post_meta($top,'_menu_item_fusion_megamenu',['select'=>'unreviewed-format']+$menuMeta);
+$blocked=$call('inspect-menu',['menu_id'=>$menu]);
+special_check(!$blocked['preview_eligible']&&$blocked['preview_blockers'][0]['reason']==='assignment_encoding_unsupported','Menu exclusion not explained.');
+special_check(!str_contains(json_encode($blocked),'unreviewed-format'),'Raw unsupported assignment exposed.');
+update_post_meta($top,'_menu_item_fusion_megamenu',$menuMeta);
 
 $GLOBALS['all_fusion_builder_elements']=[
     'fusion_builder_container'=>['name'=>'Container','params'=>[]],
@@ -102,6 +108,11 @@ $proposal=$call('preview-builder-settings',['family'=>'off_canvas','object_id'=>
 special_check(!$proposal['persisted']&&count($proposal['changes'])===2,'Off Canvas preview failed.');
 $structure=$call('inspect-builder-content',['family'=>'forms','object_id'=>$form]);
 special_check($structure['form_field_candidates']===2&&!str_contains(json_encode($structure),'PRIVATE_'),'Form field inspection failed.');
+$savedRegistry=$GLOBALS['all_fusion_builder_elements'];
+$GLOBALS['all_fusion_builder_elements']=[];
+$unknown=$call('inspect-builder-content',['family'=>'forms','object_id'=>$form]);
+special_check(!$unknown['editor_registry_ready']&&$unknown['form_field_candidates']===null&&$unknown['registration_unknown_count']===3,'Unavailable registry mislabeled content as unregistered.');
+$GLOBALS['all_fusion_builder_elements']=$savedRegistry;
 $cardStructure=$call('inspect-builder-content',['family'=>'post_cards','object_id'=>$card]);
 special_check($cardStructure['total']===1,'Card inspection failed.');
 $reject('inspect-builder-content',['family'=>'post_cards','object_id'=>$normal]);

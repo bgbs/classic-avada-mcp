@@ -51,12 +51,17 @@ final class GlobalDesign {
             $stored = array_key_exists($id, $state['values']);
             $value = $stored ? $state['values'][$id] : ($field['default'] ?? null);
             $projected = $this->project($type, $value, $id);
+            $policy = $this->scalar_policy($id,$type,$field);
             $items[] = [
                 'id'=>$id, 'available'=>true, 'type'=>$type,
                 'source'=>$stored?'stored':'schema_default',
                 'value_available'=>$projected !== null,
                 'value'=>$projected,
                 'schema'=>SchemaProjection::field($id, $field),
+                'preview_supported'=>$projected!==null && $policy['supported'],
+                'preview_reason'=>$projected===null?'stored_or_default_value_uninterpretable':$policy['reason'],
+                'preview_constraints'=>$policy,
+                'normalized_boolean'=>$type==='bool'?$this->boolean($value):null,
             ];
         }
         return [
@@ -74,7 +79,7 @@ final class GlobalDesign {
         if (!hash_equals($state['snapshot'], $snapshot)) {
             return $this->error('Stale design snapshot; read again.');
         }
-        if ($changes === [] || count($changes)>20) {
+        if (!array_is_list($changes) || $changes === [] || count($changes)>20) {
             return $this->error('Supply 1–20 design changes.');
         }
         $proposed = $state['values'];
@@ -99,8 +104,12 @@ final class GlobalDesign {
             if ($old_projected === null) {
                 return $this->error('Existing setting cannot be safely interpreted: ' . $id);
             }
-            $diff[$id] = ['id'=>$id,'before'=>$old_projected,'after'=>$v];
-            $proposed[$id] = $v;
+            // Canonical semantic preview only; actual persistence encoding
+            // will be verified with the native save API before enabling writes.
+            $after=$type==='bool'?($this->boolean($v)?'1':'0'):$v;
+            $diff[$id] = ['id'=>$id,'before'=>$old_projected,'after'=>$after];
+            if($type==='bool'){$diff[$id]['requested']=$v;$diff[$id]['value_semantics']='normalized_boolean_1_or_0_not_persistence_encoding';}
+            $proposed[$id] = $after;
         }
         if (isset($diff['visibility_small']) || isset($diff['visibility_medium'])) {
             $small = $proposed['visibility_small'] ?? ($state['fields']['visibility_small']['default'] ?? null);
@@ -152,7 +161,7 @@ final class GlobalDesign {
     private function project(string $type,$value,string $id) {
         if ($type==='color') { return SchemaProjection::color($value)?$value:null; }
         if ($type==='dimension') { return SchemaProjection::dimension($value)?$value:null; }
-        if ($type==='bool') { return in_array($value,[true,false,0,1,'0','1','yes','no','on','off'],true)?$value:null; }
+        if ($type==='bool') { return $this->boolean($value)!==null?$value:null; }
         if ($type==='breakpoint' || $type==='number') {
             if (!(is_int($value)||is_float($value)||(is_string($value)&&preg_match('/^-?[0-9]{1,5}(?:\.[0-9]{1,5})?$/D',$value))) ||
                 !is_finite((float)$value) || (float)$value < ($id==='focus_ring_offset' ? -8 : 0) || (float)$value>10000 || ($type==='breakpoint' && floor((float)$value)!==(float)$value)) { return null; }
@@ -197,27 +206,71 @@ final class GlobalDesign {
         return $out;
     }
 
-    private function validate_scalar(string $id,string $type,$v,array $field): bool {
+    private function boolean($value):?bool {
+        if(in_array($value,[true,1,'1','yes','on'],true)){return true;}
+        if(in_array($value,[false,0,'0','no','off'],true)){return false;}
+        return null;
+    }
+
+    /** Match previews to the native field rather than a generic CSS policy. */
+    private function scalar_policy(string $id,string $type,array $field):array {
         $details=SchemaProjection::field($id,$field);
         $native=$details['type'];
-        if ($type==='color') { return in_array($native,['color','color-alpha','colorpicker','color-alpha-picker'],true); }
-        if ($type==='dimension') { return $native==='dimension' && (preg_match('/^-?[0-9]{1,5}(?:\.[0-9]{1,5})?(?:px|%|em|rem|vw|vh|ch)$/D',$v)===1 || $v==='0'); }
-        if ($type==='breakpoint'||$type==='number') {
-            if (!in_array($native,['slider','range','number','numeric'],true)) { return false; }
-            $bounds=$details['constraints']??[];
-            if (!isset($bounds['min'],$bounds['max']) || (float)$v<(float)$bounds['min'] || (float)$v>(float)$bounds['max']) { return false; }
-            if (isset($bounds['step'])&&(float)$bounds['step']>0) {
+        $policy=['supported'=>false,'reason'=>'native_constraints_unavailable'];
+        if(in_array($type,['palette','sets','typography','spacing'],true)){
+            return ['supported'=>false,'reason'=>'structured_read_only'];
+        }
+        if($type==='color'){
+            $policy['supported']=in_array($native,['color','color-alpha','colorpicker','color-alpha-picker'],true);
+        }elseif($type==='dimension'){
+            $policy['units']=$details['units']??[];
+            $policy['keywords']=$details['keywords']??[];
+            $policy['allow_unitless_zero']=true;
+            $policy['supported']=$native==='dimension'&&($policy['units']!==[]||$policy['keywords']!==[]);
+        }elseif($type==='breakpoint'||$type==='number'){
+            $policy['bounds']=$details['constraints']??[];
+            $policy['supported']=in_array($native,['slider','range','number','numeric'],true)&&isset($policy['bounds']['min'],$policy['bounds']['max']);
+        }elseif($type==='enum'||$type==='bool'){
+            $policy['native_choices']=array_column($details['choices']??[],'value');
+            if($type==='bool'){
+                $normalized=[];
+                foreach($policy['native_choices'] as $choice){
+                    $v=$this->boolean($choice);
+                    if($v!==null){$normalized[]=$v?'1':'0';}
+                }
+                $policy['normalized_choices']=array_values(array_unique($normalized));
+                $policy['accepted_aliases']=['true'=>[true,1,'1','yes','on'],'false'=>[false,0,'0','no','off']];
+                $policy['preview_encoding']='normalized_1_or_0';
+                $policy['supported']=$policy['normalized_choices']!==[];
+            }else{$policy['supported']=$policy['native_choices']!==[];}
+        }
+        if($policy['supported']){$policy['reason']='supported_preview';}
+        return $policy;
+    }
+
+    private function validate_scalar(string $id,string $type,$v,array $field):bool {
+        $policy=$this->scalar_policy($id,$type,$field);
+        if(!$policy['supported']){return false;}
+        if($type==='color'){return SchemaProjection::color($v);}
+        if($type==='dimension'){
+            if(!is_string($v)){return false;}
+            if($v==='0'||in_array($v,$policy['keywords'],true)){return true;}
+            return preg_match('/^-?[0-9]{1,5}(?:\.[0-9]{1,5})?([a-z%]+)$/D',$v,$m)===1
+                && in_array($m[1],$policy['units'],true);
+        }
+        if($type==='breakpoint'||$type==='number'){
+            $bounds=$policy['bounds'];
+            if((float)$v<(float)$bounds['min']||(float)$v>(float)$bounds['max']){return false;}
+            if(isset($bounds['step'])&&(float)$bounds['step']>0){
                 $steps=((float)$v-(float)$bounds['min'])/(float)$bounds['step'];
-                if (abs($steps-round($steps))>0.00001) { return false; }
+                if(abs($steps-round($steps))>0.00001){return false;}
             }
             return true;
         }
-        if ($type==='enum'||$type==='bool') {
-            foreach ($details['choices']??[] as $choice) {
-                if ((string)$v===$choice['value']) { return true; }
-            }
-            return false;
+        if($type==='bool'){
+            $normalized=$this->boolean($v);
+            return $normalized!==null&&in_array($normalized?'1':'0',$policy['normalized_choices'],true);
         }
-        return false;
+        return $type==='enum'&&is_string($v)&&in_array($v,$policy['native_choices'],true);
     }
 }

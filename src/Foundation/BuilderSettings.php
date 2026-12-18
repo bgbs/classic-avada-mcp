@@ -63,7 +63,10 @@ final class BuilderSettings {
         foreach($specs as $key=>$spec){
             $present=array_key_exists($key,$meta);$value=$present?$this->project($spec,$meta[$key]):null;
             $items[$key]=['id'=>$key,'type'=>$spec[0],'source'=>$present?'stored':'unset',
-                'value'=>$value,'value_available'=>!$present||$value!==null,'preview_supported'=>$this->can_preview($family,$key,$spec)];
+                'value'=>$value,'value_available'=>!$present||$value!==null,
+                'value_reason'=>$present&&$value===null?'stored_representation_unsupported':($present?'interpretable':'unset'),
+                'stored_value_type'=>$present?get_debug_type($meta[$key]):null,
+                'preview_supported'=>(!$present||$value!==null)&&$this->can_preview($family,$key,$spec)];
             if(in_array($spec[0],['enum','list'],true)){$items[$key]['choices']=$spec[1];}
             if($spec[0]==='integer'){$items[$key]['bounds']=['min'=>$spec[1],'max'=>$spec[2],'step'=>$spec[3]??1];}
         }

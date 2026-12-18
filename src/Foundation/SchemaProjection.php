@@ -103,23 +103,34 @@ final class SchemaProjection {
                 $out['choices'] = $options;
             }
         }
-        if ($is_dimension && is_array($choice)) {
-            $units = $choice['units'] ?? $choice;
+        if ($is_dimension) {
+            $units = is_array($choice) ? ($choice['units'] ?? $choice) : [];
             if (is_array($units)) {
-                $out['units'] = array_values(array_intersect(['px','%','em','rem','vw','vh','ch'], array_filter($units, 'is_string')));
+                $out['units'] = array_values(array_intersect(['px','%','em','rem','vw','vh','vmin','vmax','ch'], array_filter($units, 'is_string')));
             }
+            // Advertise only special keywords evidenced by this field's
+            // native default or explicit choices, not all CSS keywords.
+            $keywords=['auto','none','inherit','normal'];
+            $evidence=is_string($default)?[$default]:[];
+            if(is_array($units)){
+                foreach($units as $key=>$value){
+                    if(is_string($key)){$evidence[]=$key;}
+                    if(is_string($value)){$evidence[]=$value;}
+                }
+            }
+            $out['keywords']=array_values(array_intersect($keywords,$evidence));
         }
         // Project only simple dependencies on nonsensitive design controls.
         $deps = $field['dependency'] ?? $field['dependencies'] ?? $field['required'] ?? [];
         if (is_array($deps) && count($deps) <= 100) {
-            if (isset($deps['param_name']) || isset($deps['setting'])) {
+            if (isset($deps['param_name']) || isset($deps['setting']) || isset($deps['field'])) {
                 $deps = [$deps];
             }
             foreach ($deps as $rule) {
                 if (!is_array($rule)) {
                     continue;
                 }
-                $name = $rule['param_name'] ?? $rule['setting'] ?? null;
+                $name = $rule['param_name'] ?? $rule['setting'] ?? $rule['field'] ?? null;
                 $op = $rule['operator'] ?? $rule['comparison'] ?? null;
                 $value = $rule['value'] ?? null;
                 if (!self::identifier($name) || self::sensitive($name) ||

@@ -20,11 +20,11 @@ final class MenuPreview {
         if(!$this->ready()||!wp_get_nav_menu_object($id)){return BuilderAccess::error('Authorized menu not found.');}
         $items=wp_get_nav_menu_items($id,['post_status'=>'any']);
         if(!is_array($items)||count($items)>500){return BuilderAccess::error('Menu unavailable or exceeds safe inspection limit.');}
-        $rows=[];$safe=true;
+        $rows=[];$safe=true;$reasons=[];
         foreach($items as $item){
-            if(!is_object($item)||!isset($item->ID)||!current_user_can('read_post',$item->ID)||!current_user_can('edit_post',$item->ID)){$safe=false;continue;}
+            if(!is_object($item)||!isset($item->ID)||!current_user_can('read_post',$item->ID)||!current_user_can('edit_post',$item->ID)){$safe=false;$reasons[]=['reason'=>'item_unavailable_or_access_denied'];continue;}
             $meta=BuilderAccess::metadata((int)$item->ID,'_menu_item_fusion_megamenu');
-            if(is_wp_error($meta)){$safe=false;$meta=[];}
+            if(is_wp_error($meta)){$safe=false;$reasons[]=['item_id'=>(int)$item->ID,'reason'=>'native_metadata_representation_unsupported'];$meta=[];}
             $row=['id'=>(int)$item->ID,'parent_id'=>(int)$item->menu_item_parent,'order'=>(int)$item->menu_order,'title'=>SchemaProjection::label($item->title??''),
                 'mega_menu_id'=>BuilderAccess::positive_id($meta['select']??null),'off_canvas_id'=>BuilderAccess::positive_id($meta['off_canvas_id']??null)];
             foreach(['style','icononly','status','width','columns','special_link'] as $key){
@@ -35,15 +35,15 @@ final class MenuPreview {
             }
             if(isset($meta['highlight_label'])&&is_string($meta['highlight_label'])){$row['highlight_label']=SchemaProjection::label($meta['highlight_label']);}
             foreach(['select','off_canvas_id'] as $key){
-                if(isset($meta[$key])&&BuilderAccess::positive_id($meta[$key])===null&&!in_array($meta[$key],['',0,'0'],true)){$safe=false;}
+                if(isset($meta[$key])&&BuilderAccess::positive_id($meta[$key])===null&&!in_array($meta[$key],['',0,'0'],true)){$safe=false;$reasons[]=['item_id'=>(int)$item->ID,'reason'=>'assignment_encoding_unsupported','field'=>$key,'value_type'=>get_debug_type($meta[$key])];}
             }
             $rows[$row['id']]=$row;
         }
-        return ['rows'=>$rows,'snapshot'=>ChangeReceipt::snapshot('menu-preview',[$id,$rows,$safe]),'safe'=>$safe];
+        return ['rows'=>$rows,'snapshot'=>ChangeReceipt::snapshot('menu-preview',[$id,$rows,$safe,$reasons]),'safe'=>$safe,'reasons'=>$reasons];
     }
     public function read(int $id){
         $s=$this->state($id);if(is_wp_error($s)){return $s;}
-        return ['menu_id'=>$id,'items'=>array_values($s['rows']),'snapshot'=>$s['snapshot'],'preview_eligible'=>$s['safe'],'persisted'=>false];
+        return ['menu_id'=>$id,'items'=>array_values($s['rows']),'snapshot'=>$s['snapshot'],'preview_eligible'=>$s['safe'],'preview_blockers'=>$s['reasons'],'persisted'=>false];
     }
     public function preview(int $id,string $snapshot,array $changes){
         $s=$this->state($id);if(is_wp_error($s)){return $s;}
