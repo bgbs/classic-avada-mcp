@@ -57,4 +57,27 @@ $bad=$schemas;$bad['fusion_text']['render_shortcode_registered']=false;
 rejected(fn()=>DraftPlan::compile($plan,$bad),'Missing native handler accepted.');
 $bad=$schemas;$bad['fusion_builder_column']['stored_attribute_hints']=['type'];
 rejected(fn()=>DraftPlan::compile($plan,$bad),'Missing native attribute accepted.');
+$unicode=static fn($title,$content,$format='plain')=>['title'=>$title,'containers'=>[['columns'=>[['elements'=>[['kind'=>'text','content'=>$content,'format'=>$format]]]]]]];
+foreach(["\u{0416}","\u{6F22}","\u{1F642}"] as $char){
+    $title=str_repeat($char,200);$body=str_repeat($char,4096);
+    $u=DraftPlan::compile($unicode($title,$body),$schemas);
+    check($u['post']['post_title']===$title&&str_contains($u['post']['post_content'],$body),'Valid multibyte boundary rejected or changed.');
+    check($u['source_bytes']===strlen($u['post']['post_content']),'Source byte accounting failed.');
+    check(DraftPlan::compile($u['normalized_plan'],$schemas)===$u,'Unicode plan not deterministic.');
+    rejected(fn()=>DraftPlan::compile($unicode($title.$char,'OK'),$schemas),'201 Unicode code points accepted in title.');
+    rejected(fn()=>DraftPlan::compile($unicode('OK',$body.$char),$schemas),'4097 Unicode code points accepted in content.');
+    $rich='<p>'.str_repeat($char,4089).'</p>';
+    check(str_contains(DraftPlan::compile($unicode('Rich',$rich,'rich'),$schemas)['post']['post_content'],$rich),'4096-character rich content rejected.');
+    rejected(fn()=>DraftPlan::compile($unicode('Rich','<p>'.str_repeat($char,4090).'</p>','rich'),$schemas),'Over-limit rich text accepted.');
+}
+$combining=str_repeat("e\u{0301}",100);
+check(DraftPlan::compile($unicode($combining,'OK'),$schemas)['post']['post_title']===$combining,'Combining sequence bytes not preserved.');
+rejected(fn()=>DraftPlan::compile($unicode($combining."e",'OK'),$schemas),'Grapheme count used instead of code points.');
+rejected(fn()=>DraftPlan::compile($unicode('Bad',"\xC3\x28"),$schemas),'Invalid UTF-8 accepted.');
+$big=$unicode('Budget','OK');
+$big['containers'][0]['columns'][0]['elements']=array_fill(0,5,['kind'=>'text','content'=>str_repeat("\u{1F642}",4096)]);
+rejected(fn()=>DraftPlan::compile($big,$schemas),'Aggregate UTF-8 source budget bypassed.');
+$big['containers'][0]['columns'][0]['elements']=array_fill(0,4,['kind'=>'text','content'=>str_repeat('&',4096)]);
+rejected(fn()=>DraftPlan::compile($big,$schemas),'Entity expansion bypassed aggregate source budget.');
+check(!\AvadaMcp\Avada\RichText::valid('<p>'.str_repeat("\u{0416}",3000).'</p>'),'Existing structural rich-text byte limit changed.');
 echo "Deterministic draft plans, bounded native structure and signed receipts passed.\n";

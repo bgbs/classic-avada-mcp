@@ -85,3 +85,8 @@ The server has 25 abilities. A bounded schema batch reduces per-element HTTP ini
 ## Alpha.7 additions
 
 The 27 read-only abilities include deterministic preview-draft-page and verify-draft-plan. The compiler produces a bounded native Flex source plan from structured Title/Text Blocks and columns, requires current registered definitions/handlers and heading choices, and verifies exact lossless reconstruction. Signed receipts bind canonical plan input, generated post hash, reviewed policy snapshot, site, user and expiry; they are not write authorization. No database mutation or shortcode execution is performed by the compiler. Dependency expressions now separately report reference-resolution status and counts. Native editor compatibility, backup recovery, independent storage auditing, non-admin checks and the actual writer remain release gates. The old upstream plugin must remain inactive while namespace isolation is unfinished.
+
+
+## Post-alpha.7 Unicode correction
+
+The licensed report found that the draft input schema advertises character limits while its compiler previously counted bytes. The draft compiler now counts valid UTF-8 Unicode code points (200 for title, 4096 per leaf including any formatting markup). The independent 65,536-byte generated-source budget still applies after HTML entity encoding and shortcode markup. This correction does not extend the existing structural-editing rich-text byte limit. It changes the compiler policy fingerprint to flex-draft-v2; regenerate receipts after upgrading. The schema and HTTP regression cases include two-, three- and four-byte Unicode characters and boundary failures. No writes or new abilities are introduced.

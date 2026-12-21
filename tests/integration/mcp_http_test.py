@@ -179,6 +179,24 @@ if os.environ.get("MCP_DESIGN_FIXTURE") == "1":
                     {"title": "Bad", "containers": [{"columns": [{"elements": [{"kind": "text", "content": "[fusion_code]bad[/fusion_code]"}]}]}]}]:
         status, _, body = call("tools/call", {"name": "classic-avada-preview-draft-page", "arguments": invalid})
         assert status >= 400 or "error" in body or body.get("result", {}).get("isError"), "Unsafe draft plan accepted"
+    def unicode_plan(title, content, fmt="plain"):
+        return {"title": title, "containers": [{"columns": [{"elements": [{"kind": "text", "content": content, "format": fmt}]}]}]}
+    for char in ["Ж", "漢", "🙂"]:
+        u = unicode_plan(char * 200, char * 4096)
+        result = design_call("preview-draft-page", u)
+        assert result["post_title"] == u["title"] and char * 4096 in result["proposed_source"]
+        assert result["source_bytes"] == len(result["proposed_source"].encode("utf-8"))
+        verified = design_call("verify-draft-plan", {"plan": u, "policy_snapshot": result["policy_snapshot"],
+            "plan_hash": result["plan_hash"], "receipt": result["receipt"]})
+        assert verified["verified"] and verified["source_hash"] == result["source_hash"]
+        rich = "<p>" + char * 4089 + "</p>"
+        result = design_call("preview-draft-page", unicode_plan("Rich", rich, "rich"))
+        assert rich in result["proposed_source"]
+        for invalid in [unicode_plan(char * 201, "OK"), unicode_plan("OK", char * 4097),
+                        unicode_plan("Rich", "<p>" + char * 4090 + "</p>", "rich")]:
+            status, _, body = call("tools/call", {"name": "classic-avada-preview-draft-page", "arguments": invalid})
+            assert status >= 400 or "error" in body or body.get("result", {}).get("isError"), "Unicode character limit not enforced"
+    print("Real HTTP MCP Unicode draft character limits and byte accounting passed.")
     print("Real HTTP MCP draft plan compilation and tamper rejection passed.")
     print("Real HTTP MCP lazy registry initialization, schema discovery, page and attribute previews, and receipt verification passed.")
     print("Real HTTP MCP switch aliases, numeric input preparation and non-mutation passed.")

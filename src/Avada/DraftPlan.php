@@ -19,7 +19,8 @@ final class DraftPlan {
     public static function compile(array $input,array $schemas):array {
         self::keys($input,['title','containers'],['title','containers']);
         $title=$input['title'];
-        if(!self::plain($title,200,false)){throw new InvalidArgumentException('Draft title must be nonempty plain text, at most 200 bytes.');}
+        self::validate_length($title,200,'Draft title');
+        if(!self::plain($title,false)){throw new InvalidArgumentException('Draft title must be nonempty plain text without markup or shortcodes.');}
         $containers=$input['containers'];
         self::items($containers,1,8,'containers');
 
@@ -46,13 +47,14 @@ final class DraftPlan {
                     if(!in_array($kind,['title','text'],true)||!in_array($format,['plain','rich'],true)){
                         throw new InvalidArgumentException('Only native title and text blocks with reviewed content formats are supported.');
                     }
+                    self::validate_length($content,4096,'Element content');
                     if($format==='rich'){
-                        if($kind!=='text'||!is_string($content)||trim($content)===''||!RichText::valid($content)){
+                        if($kind!=='text'||!is_string($content)||trim($content)===''||!RichText::valid($content,16384)){
                             throw new InvalidArgumentException('Only Text Block accepts the reviewed balanced rich-text subset.');
                         }
                         $encoded=$content;
                     }else{
-                        if(!self::plain($content,4096,$kind==='text')){throw new InvalidArgumentException('Unsupported plain content.');}
+                        if(!self::plain($content,$kind==='text')){throw new InvalidArgumentException('Unsupported plain content.');}
                         $encoded=str_replace('&','&amp;',$content);
                     }
                     $node=['kind'=>$kind,'content'=>$content,'format'=>$format];
@@ -107,7 +109,7 @@ final class DraftPlan {
         }
         $sizes=array_values(array_unique($sizes));sort($sizes,SORT_STRING);
         if($sizes===[]){throw new RuntimeException('Native heading choices unavailable.');}
-        return ['compiler'=>'flex-draft-v1','required_tags'=>self::TAGS,'required_attribute_hints'=>$required,
+        return ['compiler'=>'flex-draft-v2','title_character_limit'=>200,'content_character_limit'=>4096,'generated_source_byte_limit'=>self::MAX_BYTES,'required_tags'=>self::TAGS,'required_attribute_hints'=>$required,
             'title_sizes'=>$sizes,'column_widths'=>['1_1','1_2','1_3','1_4'],'small_width'=>'1_1'];
     }
 
@@ -123,8 +125,23 @@ final class DraftPlan {
         }
     }
 
-    private static function plain($value,int $limit,bool $multiline):bool {
-        return is_string($value)&&strlen($value)<=$limit&&trim($value)!==''&&preg_match('//u',$value)===1&&
+    /**
+     * JSON Schema string lengths are Unicode code points, not bytes or
+     * grapheme clusters. Check byte upper bound first; count only bounded
+     * valid UTF-8. No mbstring dependency. The generated source has its own
+     * independent byte budget after encoding and adding shortcode markup.
+     */
+    private static function validate_length($value,int $limit,string $label):void {
+        if(!is_string($value)||$value===''||preg_match('//u',$value)!==1){
+            throw new InvalidArgumentException($label.' must be nonempty valid UTF-8 text.');
+        }
+        if(strlen($value)>4*$limit||preg_match_all('/./us',$value)>$limit){
+            throw new InvalidArgumentException($label.' exceeds '.$limit.' Unicode characters.');
+        }
+    }
+
+    private static function plain($value,bool $multiline):bool {
+        return is_string($value)&&trim($value)!==''&&preg_match('//u',$value)===1&&
             strpbrk($value,'[]<>')===false&&
             !preg_match($multiline?'/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/':'/[\x00-\x1f\x7f]/',$value);
     }

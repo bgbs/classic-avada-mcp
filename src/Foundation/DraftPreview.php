@@ -60,7 +60,7 @@ final class DraftPreview {
 
     public static function input_schema():array {
         return ['type'=>'object','properties'=>[
-            'title'=>['type'=>'string','minLength'=>1,'maxLength'=>200],
+            'title'=>['type'=>'string','minLength'=>1,'maxLength'=>200,'description'=>'Up to 200 Unicode code points; plain text.'],
             'containers'=>['type'=>'array','minItems'=>1,'maxItems'=>8,'items'=>[
                 'type'=>'object','properties'=>[
                     'columns'=>['type'=>'array','minItems'=>1,'maxItems'=>4,'items'=>[
@@ -68,7 +68,7 @@ final class DraftPreview {
                             'elements'=>['type'=>'array','minItems'=>1,'maxItems'=>8,'items'=>[
                                 'type'=>'object','properties'=>[
                                     'kind'=>['type'=>'string','enum'=>['title','text']],
-                                    'content'=>['type'=>'string','minLength'=>1,'maxLength'=>4096],
+                                    'content'=>['type'=>'string','minLength'=>1,'maxLength'=>4096,'description'=>'Up to 4096 Unicode code points including markup; overall generated source limited to 65536 bytes.'],
                                     'format'=>['type'=>'string','enum'=>['plain','rich']],
                                     'size'=>['type'=>'string','enum'=>['1','2','3','4','5','6']],
                                 ],'required'=>['kind','content'],'additionalProperties'=>false,

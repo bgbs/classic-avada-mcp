@@ -6,8 +6,10 @@ namespace AvadaMcp\Avada;
  * No attributes, links, images, embedded shortcodes, or executable markup.
  */
 final class RichText {
-    public static function valid($text):bool {
-        if(!is_string($text)||strlen($text)>4096||preg_match('//u',$text)!==1||
+    // Existing structural previews retain their original byte limit. A caller
+    // that checks its own character limit may pass a larger byte ceiling.
+    public static function valid($text,int $max_bytes=4096):bool {
+        if(!is_string($text)||strlen($text)>$max_bytes||preg_match('//u',$text)!==1||
             strpbrk($text,'[]')!==false||preg_match('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/',$text)){return false;}
         $parts=preg_split('/(<[^>]*>)/',$text,-1,PREG_SPLIT_DELIM_CAPTURE);
         $stack=[];
