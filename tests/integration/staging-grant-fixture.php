@@ -1,5 +1,11 @@
 <?php
 // Synthetic staging-origin grant for disposable CI only. Never packaged.
+// Abilities may register during init before the generic design fixture's
+// late template filter. Install the synthetic identity after actual theme
+// loading but before init. Never alter the real writer's runtime checks.
+add_action('after_setup_theme',static function(){
+    add_filter('template',static fn($name)=>'Avada',PHP_INT_MAX);
+},PHP_INT_MAX);
 $mode=getenv('MCP_CI_STAGE_GRANT_MODE')?:'valid';
 define('FUSION_CORE_VERSION',$mode==='wrong_runtime'?'5.17.2':'5.17.3');
 add_filter('awb_role_manager_access_capability',static fn($cap)=>getenv('MCP_CI_STAGE_GRANT_MODE')==='role_denied'?'do_not_allow':'edit_pages',10,4);

@@ -27,7 +27,11 @@ if($mode==='closed'){
     return;
 }
 if($mode==='denied'){
-    stage_check(DraftWriteGate::available()&&!DraftWriteGate::authorized()&&$ability instanceof WP_Ability,'Scoped denial fixture not exercised.');
+    stage_check(DraftWriteGate::available()&&!DraftWriteGate::authorized()&&$ability instanceof WP_Ability,
+        'Scoped denial fixture not exercised: '.(getenv('MCP_CI_STAGE_GRANT_MODE')?:'valid').
+        ' mode='.DraftWriteGate::mode().' authorized='.(DraftWriteGate::authorized()?'yes':'no').
+        ' registered='.($ability instanceof WP_Ability?'yes':'no').' theme='.get_template().
+        ' version='.wp_get_theme(get_template())->get('Version').' env='.wp_get_environment_type());
     stage_check(is_wp_error($ability->execute($proof))&&is_wp_error((new DraftWriter())->create($proof)),'Identity/role/raw origin denial failed.');
     echo "Staging grant authorization denial: ".getenv('MCP_CI_STAGE_GRANT_MODE')." passed.\n";return;
 }
