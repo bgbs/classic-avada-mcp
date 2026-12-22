@@ -59,3 +59,40 @@ wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-storage-v
 MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
 rm "$root/wp-content/mu-plugins/classic-avada-ci-draft-scope.php"
 MCP_DRAFT_MODE=disabled wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php"
+
+
+# Hosted grant controls in the SAME disposable CI database, with an invented
+# .invalid origin and minimal synthetic theme metadata. No external requests.
+kill "$server" 2>/dev/null || true
+mkdir -p "$root/wp-content/themes/Avada"
+printf '/*\nTheme Name: CI Synthetic Avada-shaped Theme\nVersion: 7.17.3\n*/\n' > "$root/wp-content/themes/Avada/style.css"
+printf '<?php // Synthetic theme placeholder only.\n' > "$root/wp-content/themes/Avada/index.php"
+wp --path="$root" option update home https://staging.example.invalid
+wp --path="$root" option update siteurl https://staging.example.invalid
+wp --path="$root" config set WP_ENVIRONMENT_TYPE staging
+cp "$GITHUB_WORKSPACE/tests/integration/staging-grant-fixture.php" "$root/wp-content/mu-plugins/classic-avada-ci-stage-grant.php"
+stage_fixture="$GITHUB_WORKSPACE/tests/integration/staging-draft-fixture.php"
+for variant in success publish_guard content_guard; do
+    grant_file="$RUNNER_TEMP/stage-grant-$variant.json"
+    MCP_CI_STAGE_VARIANT="$variant" wp --path="$root" eval-file "$stage_fixture" > "$grant_file"
+    if [ "$variant" = success ]; then
+        for mode in expired too_long stale_backup future_backup wrong_site wrong_origin bad_signature dual wrong_runtime; do
+            MCP_CI_STAGE_GRANT_FILE="$grant_file" MCP_CI_STAGE_GRANT_MODE="$mode" MCP_CI_STAGE_TEST=closed wp --path="$root" eval-file "$stage_fixture"
+        done
+        for mode in wrong_user role_denied filtered_origin; do
+            MCP_CI_STAGE_GRANT_FILE="$grant_file" MCP_CI_STAGE_GRANT_MODE="$mode" MCP_CI_STAGE_TEST=denied wp --path="$root" eval-file "$stage_fixture"
+        done
+        wp --path="$root" config set WP_ENVIRONMENT_TYPE production
+        MCP_CI_STAGE_GRANT_FILE="$grant_file" MCP_CI_STAGE_TEST=closed wp --path="$root" eval-file "$stage_fixture"
+        wp --path="$root" config set WP_ENVIRONMENT_TYPE staging
+    fi
+    MCP_CI_STAGE_GRANT_FILE="$grant_file" MCP_CI_STAGE_VARIANT="$variant" MCP_CI_STAGE_TEST=execute wp --path="$root" eval-file "$stage_fixture"
+    rm "$grant_file"
+done
+rm "$root/wp-content/mu-plugins/classic-avada-ci-stage-grant.php"
+wp --path="$root" option update home http://127.0.0.1:8089
+wp --path="$root" option update siteurl http://127.0.0.1:8089
+wp --path="$root" config set WP_ENVIRONMENT_TYPE local
+MCP_DRAFT_MODE=disabled wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php"
+MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
+echo "Default writer restored to closed; original fixture page and metadata unchanged."

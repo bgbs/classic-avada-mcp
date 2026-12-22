@@ -1,4 +1,4 @@
-# Experimental local-only draft writer
+# Alpha.8 experimental local-only draft writer (baseline)
 
 ## Scope
 
@@ -22,3 +22,6 @@ At functional commit da5bb3a, [Foundation checks](https://github.com/bgbs/classi
 The ledger relies on the normal WordPress database connection and durable unique option rows. It is not a general transactional guarantee across arbitrary save hooks or third-party database transactions. Postconditions are point-in-time checks; hooks can have additional side effects. A crash or unexpected save result may require manual investigation, and permanent reservations need future operator-managed retention/reconciliation. No public rollback or delete tool is implemented. Native role-policy and save/cache behavior on the licensed runtime, concurrency with the real editor, and recovery must be verified separately before enabling hosted creation.
 
 The next hosted milestone requires the [write gate](WRITE-GATE.md) and explicit owner authorization for a narrowly scoped fixture creation. Keep all existing published content and global/specialized writes disabled.
+
+
+The alpha.8 local contract above remains available for disposable loopback tests. Alpha.9 adds a separate, default-closed staging grant for a single exact signed proof. See [STAGING-DRAFT-GRANT.md](STAGING-DRAFT-GRANT.md); the local scope must never be used to bypass that gate. Both scopes simultaneously defined cause refusal. No live grant is configured.

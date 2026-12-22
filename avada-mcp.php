@@ -2,8 +2,8 @@
 /**
  * Plugin Name:       Classic Avada MCP
  * Plugin URI:        https://github.com/bgbs/classic-avada-mcp
- * Description:       Read-only Avada framework discovery through the WordPress Abilities API and MCP Adapter (development preview).
- * Version:           0.4.0-alpha.8
+ * Description:       Default-read-only Avada framework discovery and explicitly scoped draft tests through the WordPress Abilities API and MCP Adapter (development preview).
+ * Version:           0.4.0-alpha.9
  * Requires at least: 6.9
  * Requires PHP:      8.1
  * Requires Plugins:  mcp-adapter
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('AVADA_MCP_VERSION', '0.4.0-alpha.8');
+define('AVADA_MCP_VERSION', '0.4.0-alpha.9');
 define('AVADA_MCP_FILE', __FILE__);
 define('AVADA_MCP_DIR', plugin_dir_path(__FILE__));
 

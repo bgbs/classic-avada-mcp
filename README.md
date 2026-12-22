@@ -1,6 +1,6 @@
 # Classic Avada MCP
 
-> **Development branch: 0.4.0-alpha.8.** This experimental preview uses the official WordPress MCP Adapter and 27 read-only discovery, preview and revalidation abilities. The original standalone endpoint and legacy write tools are disabled. A new experimental draft creator is available only on an explicitly opted-in single-site loopback WordPress installation. Hosted staging remains read-only. See [local draft writer](docs/LOCAL-DRAFT-WRITER.md). Do not install on production. See [licensed staging setup](docs/STAGING.md), [development notes](docs/DEVELOPMENT.md) and [roadmap](docs/ROADMAP.md).
+> **Development branch: 0.4.0-alpha.9.** This experimental preview uses the official WordPress MCP Adapter and 27 read-only discovery, preview and revalidation abilities. The original standalone endpoint and legacy write tools are disabled. The experimental writer is closed by default: opt-in disposable local testing or a short-lived, operator-approved exact-plan staging grant only. No hosted grant is configured. See [staging draft gate](docs/STAGING-DRAFT-GRANT.md) and [local draft writer](docs/LOCAL-DRAFT-WRITER.md). Do not install on production. See [licensed staging setup](docs/STAGING.md), [development notes](docs/DEVELOPMENT.md) and [roadmap](docs/ROADMAP.md).
 
 ## Upstream v0.3.0 documentation (historical; not applicable to this alpha)
 

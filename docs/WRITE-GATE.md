@@ -1,6 +1,6 @@
 # First native persistence milestone — draft pages
 
-Status: draft-plan compiler, signed verification and a local-only experimental draft creator implemented. Hosted staging writes remain disabled. Do not enable hosted fixture writes until recovery, editor and limited-account gates are verified and the owner explicitly authorizes the test.
+Status: local writer implemented and an exact-plan staging grant path under development. Default and current hosted staging remain read-only. No live grant has been issued. Separate owner approval and a fresh complete recovery point are required before a licensed fixture save.
 
 The alpha.5 licensed report proved that native discovery and positive previews work. It did not prove that all native mapping callbacks are storage-side-effect free, or that native save hooks, editor reopening and rollback work. Matching MCP snapshots are not a database-wide audit.
 
@@ -45,3 +45,12 @@ Remaining gates: a current complete recovery point and verified recovery route (
 [LOCAL-DRAFT-WRITER.md](LOCAL-DRAFT-WRITER.md) describes the experimental first persistence service. At functional commit da5bb3a, the PHP 8.1–8.4 and real WordPress 6.9/7.2 integration jobs passed. CI used synthetic Avada definitions; it did not perform a licensed native save. Default registration remains 27 read-only abilities. Only an explicitly opted-in, single-site, local environment with matching loopback home/site URLs and a designated administrator can expose and execute the 28th ability. The public Cloudways hostname is ineligible even if someone mislabels its environment as local.
 
 The local test creates a new page via the ordinary WordPress save pipeline, verifies exact stored bytes and reviewed metadata, refuses duplicate plans using a durable atomic reservation, and reports ambiguous/mismatched saves without auto-deleting content. Existing-page writes, publication, and a general recovery/rollback endpoint are not implemented. Test-only trash operations exercise controlled cleanup of known fixtures. Native hooks, cross-plugin side effects and crash recovery are not yet certified. Do not change the gate to allow hosted access until the remaining prerequisites and explicit consent are documented.
+
+
+## Licensed editor and permission checkpoint
+
+[Recovery report](testing/STAGING-RECOVERY-AND-PERMISSIONS.md), commit 7f133d4, confirmed a complete provider recovery option at 2026-12-21 00:01:19 UTC. Actual restoration and backup integrity remain untested. [Editor and permission report](testing/STAGING-EDITOR-AND-PERMISSIONS.md), commit a88182b, confirmed authenticated Editor HTTP 200 and MCP 403, followed by credential and account cleanup; native editor comparison covered Text, Container, Column, Table and Post Cards. The observed page bodies and publication states matched their pre-test hashes/status. Editor locks, autosaves and metadata were not included in that comparison. Unexercised conditional states remain open. Both reports supersede the corresponding earlier pending findings.
+
+## Alpha.9: first licensed fixture candidate
+
+See [STAGING-DRAFT-GRANT.md](STAGING-DRAFT-GRANT.md). The candidate adds a separate server-side exact-proof grant, not a general hosted-write toggle. The first attempt requires separate owner consent, actual staging environment identification, matching HTTPS home/siteurl (including raw stored options), the reviewed Avada/Builder/Core versions, one designated administrator, the native role-manager checks, a complete recovery point no older than 24 hours, and the exact signed preview proof before expiry. The 24-hour maximum is a conservative project policy; the runtime validates the operator-attested timestamp, not the provider backup itself. Never fake environment identity, create a grant without approval, publish, edit existing pages, or restore merely to test. Actual licensed save and reopen, rendered output, native cache/role behavior, and recovery remain to be tested.

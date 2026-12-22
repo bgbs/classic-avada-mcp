@@ -370,7 +370,7 @@ final class AbilityRegistrar {
             'classic-avada',
             'Classic Avada MCP',
             DraftWriteGate::available()?'Classic Avada discovery and explicitly scoped draft creation (experimental).':'Read-only Classic Avada discovery (development preview).',
-            defined('AVADA_MCP_VERSION') ? AVADA_MCP_VERSION : '0.4.0-alpha.8',
+            defined('AVADA_MCP_VERSION') ? AVADA_MCP_VERSION : '0.4.0-alpha.9',
             [\WP\MCP\Transport\HttpTransport::class],
             \WP\MCP\Infrastructure\ErrorHandling\ErrorLogMcpErrorHandler::class,
             null,
