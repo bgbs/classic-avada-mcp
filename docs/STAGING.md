@@ -113,3 +113,10 @@ Retest:
 4. Check dependency_resolution_status and dependency_reference_summary for previously incomplete and unresolved examples. Structural completeness remains distinct from reference resolution and editor evaluation.
 5. Continue the read-only WRITE-GATE prerequisites only with existing authorized hosting access. If the SSH identity is unavailable, record the blocker; do not generate accounts or keys, change site configuration or bypass access controls. Verify backup/restore procedure, limited identity denial and editor behavior where authorized and non-mutating.
 6. Commit sanitized report at docs/testing/STAGING-ALPHA7.md. No actual write test or publishing. The original Avada 7.17.2 target remains separate from this verified 7.17.3 staging suite.
+
+
+## Alpha.8 — local-only draft creation development
+
+The licensed [alpha.7](testing/STAGING-ALPHA7.md) and [independent storage audit](testing/STAGING-ACCESS-REPORT.md) passed within their documented scopes. The new alpha includes the Unicode correction and a local-only experimental draft writer. The existing Cloudways URL is not eligible to register the writer. Do not set a write opt-in or change the environment/URLs to work around this boundary.
+
+See [LOCAL-DRAFT-WRITER.md](LOCAL-DRAFT-WRITER.md) and [WRITE-GATE.md](WRITE-GATE.md). Before considering a separately gated hosted fixture write, verify a fresh complete backup and recovery procedure, obtain an authorized native editor comparison, and exercise a separately authorized limited account. Do not create accounts, initiate restore or open an edit screen that would produce a lock without explicit approval. Commit sanitized evidence to a follow-up report. No further full alpha.7 retest is required for the existing storage-audit checkpoint. If alpha.8 is installed for read-only verification, confirm 27 abilities, no create-draft-page tool, write_tools_enabled=false, and the Unicode preview boundaries only. Do not perform a write on the hosted site.

@@ -6,7 +6,7 @@ The owner reports that the MacBook's existing BevyWeb Cloudways SSH connection n
 
 The actual hosting launcher/configuration resides in the local hosting project, not this Git repository. On the MacBook, update only the target project's SSH alias selection to `bevyweb-macbook`, preserving existing host-key verification, identity isolation and application scoping. Do not change unrelated applications, global hosting defaults or WordPress/MCP settings. Inspect the effective SSH configuration without printing authentication details, then verify a non-interactive authenticated read-only probe. Confirm the exact WordPress application's home and site URLs before using WP-CLI or querying its database. Abort on an application mismatch.
 
-The owner-reported authentication is not yet independent evidence of WP-CLI access, backup availability, recovery or database integrity. See [the access report](testing/STAGING-ACCESS-REPORT.md) for the current verified/pending status. Continue with the checks below in the local Codex session that actually owns the SSH connection.
+The [completed access report](testing/STAGING-ACCESS-REPORT.md), commit e2ec787, independently verifies this route, the exact application, WP-CLI and 15/15 scoped SQL comparisons across 51 rows per snapshot. No need to repeat the missing-key investigation or full preview audit. The local full backup is dated 17 December; provider recovery freshness, actual recovery usability, editor parity and limited-account denial remain open. Use the existing local profile for the remaining authorized checks. Future noninteractive connections may require the owner to unlock the existing SSH identity locally.
 
 ## Recovery and audit procedure
 

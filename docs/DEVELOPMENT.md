@@ -1,4 +1,4 @@
-# 0.4.0-alpha.7: deterministic draft planning
+# 0.4.0-alpha.8: local-only experimental draft creation
 
 This branch is an experimental development preview, not a production release. The original MIT-licensed v0.3.0 implementation is retained in Git history and its existing source files, but the old REST server and its bearer-token authentication are deliberately not bootstrapped. Existing write tools, page/media tools and third-party legacy registration hooks are not available in this alpha.
 
@@ -90,3 +90,8 @@ The 27 read-only abilities include deterministic preview-draft-page and verify-d
 ## Post-alpha.7 Unicode correction
 
 The licensed report found that the draft input schema advertises character limits while its compiler previously counted bytes. The draft compiler now counts valid UTF-8 Unicode code points (200 for title, 4096 per leaf including any formatting markup). The independent 65,536-byte generated-source budget still applies after HTML entity encoding and shortcode markup. This correction does not extend the existing structural-editing rich-text byte limit. It changes the compiler policy fingerprint to flex-draft-v2; regenerate receipts after upgrading. The schema and HTTP regression cases include two-, three- and four-byte Unicode characters and boundary failures. No writes or new abilities are introduced.
+
+
+## Alpha.8 additions
+
+The previous 27 read-only tools remain the default. A 28th ability, classic-avada/create-draft-page, registers only in an explicitly scoped local loopback environment, with its own designated-user capability gate. It accepts an approved signed plan and explicit create confirmation, not an existing post ID or raw shortcode. Native WP save hooks run; an independent read checks the new draft bytes, identity and Builder status. Durable plan reservations serialize duplicate attempts. Interrupted or mismatched saves stop for operator review, never automatically retry or delete. The local CI suite tests the actual HTTP transport, direct capability denial, duplicate requests including freshly issued receipts, concurrent PHP requests, a save-filter mismatch and controlled fixture-only trash cleanup. [Local writer notes](LOCAL-DRAFT-WRITER.md) describe scope and limitations. No hosted or production write is authorized or exposed. This is not native Avada editor/save certification.

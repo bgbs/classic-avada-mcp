@@ -1,6 +1,6 @@
 # First native persistence milestone — draft pages
 
-Status: draft-plan compiler and signed verification implemented; actual persistence and recovery gates remain unimplemented. Do not enable any write operation until the licensed staging audit is completed and the owner authorizes fixture writes.
+Status: draft-plan compiler, signed verification and a local-only experimental draft creator implemented. Hosted staging writes remain disabled. Do not enable hosted fixture writes until recovery, editor and limited-account gates are verified and the owner explicitly authorizes the test.
 
 The alpha.5 licensed report proved that native discovery and positive previews work. It did not prove that all native mapping callbacks are storage-side-effect free, or that native save hooks, editor reopening and rollback work. Matching MCP snapshots are not a database-wide audit.
 
@@ -29,6 +29,19 @@ Builder 3.17.3 inc/class-fusion-builder.php around line 529 applies a native con
 
 ## Alpha.7 licensed checkpoint
 
-The [alpha.7 staging report](testing/STAGING-ALPHA7.md) verified the deterministic draft compiler, native render-handler prerequisites, signed plans and dependency diagnostics on Avada 7.17.3. All 16 selected MCP state comparisons matched. Independent storage access remains blocked because the configured dedicated SSH identity file is missing. Do not substitute credentials from other applications, bypass host-key pinning or grant extra privileges.
+The [alpha.7 staging report](testing/STAGING-ALPHA7.md) verified the deterministic draft compiler, native render-handler prerequisites, signed plans and dependency diagnostics on Avada 7.17.3. All 16 selected MCP state comparisons matched. The configured SSH identity was missing during this historical run; the subsequent audit below supersedes that blocker. Do not substitute credentials from other applications, bypass host-key pinning or grant extra privileges.
 
-See [STAGING-ACCESS.md](STAGING-ACCESS.md) for the next operator handoff. Do not require another full MCP retest simply to repeat the same missing-identity finding. Restore authorized hosting access first; then independently verify storage, recovery and editor/limited-account prerequisites. No writer is currently registered.
+See [STAGING-ACCESS.md](STAGING-ACCESS.md) for the next operator handoff. Do not require another full MCP retest simply to repeat the same missing-identity finding. Restore authorized hosting access first; then independently verify storage, recovery and editor/limited-account prerequisites. No hosted writer is registered.
+
+
+## Independent storage checkpoint (21 December Mountain time / 22 December UTC)
+
+[STAGING-ACCESS-REPORT.md](testing/STAGING-ACCESS-REPORT.md), commit e2ec787, supersedes the missing-identity blocker. The MacBook-local connection and exact staging application, WP-CLI, and the read-only SQL transaction scope were independently verified. All 15 comparisons matched across 51 rows per snapshot (including 36 revisions); the proposed draft title was absent at both boundaries. The scope is selected stored state, not database-wide or transient-write proof.
+
+Remaining gates: a current complete recovery point and verified recovery route (the 17 December local five-component backup passed structural checks only; 18 December was database-only; provider restore date unverified), an authorized native editor comparison, and authenticated live limited-account denial. No restore has been tested, and none should be attempted over the current staging site merely to test recovery. Obtain separate owner approval for account creation, editor-lock-producing operations, and actual fixture writes.
+
+## Alpha.8: local-only writer
+
+[LOCAL-DRAFT-WRITER.md](LOCAL-DRAFT-WRITER.md) describes the experimental first persistence service. At functional commit da5bb3a, the PHP 8.1–8.4 and real WordPress 6.9/7.2 integration jobs passed. CI used synthetic Avada definitions; it did not perform a licensed native save. Default registration remains 27 read-only abilities. Only an explicitly opted-in, single-site, local environment with matching loopback home/site URLs and a designated administrator can expose and execute the 28th ability. The public Cloudways hostname is ineligible even if someone mislabels its environment as local.
+
+The local test creates a new page via the ordinary WordPress save pipeline, verifies exact stored bytes and reviewed metadata, refuses duplicate plans using a durable atomic reservation, and reports ambiguous/mismatched saves without auto-deleting content. Existing-page writes, publication, and a general recovery/rollback endpoint are not implemented. Test-only trash operations exercise controlled cleanup of known fixtures. Native hooks, cross-plugin side effects and crash recovery are not yet certified. Do not change the gate to allow hosted access until the remaining prerequisites and explicit consent are documented.
