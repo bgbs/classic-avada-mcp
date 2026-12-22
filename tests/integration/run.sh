@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$RUNNER_TEMP/avada-wp"
+wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/abilities.php"
+export MCP_ADMIN_PASSWORD="$(wp --path="$root" user application-password create ci-admin integration-admin --porcelain)"
+export MCP_EDITOR_PASSWORD="$(wp --path="$root" user application-password create ci-editor integration-editor --porcelain)"
+echo "::add-mask::$MCP_ADMIN_PASSWORD"
+echo "::add-mask::$MCP_EDITOR_PASSWORD"
+php -S 127.0.0.1:8089 -t "$root" > "$RUNNER_TEMP/avada-http.log" 2>&1 &
+server=$!
+trap 'kill "$server" 2>/dev/null || true' EXIT
+for i in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:8089/?rest_route=/" >/dev/null; then break; fi
+    sleep 1
+done
+python3 -I tests/integration/mcp_http_test.py
+
+# Exercise preview implementations against real WP posts and metadata with a
+# synthetic, explicitly non-vendor registry in this disposable environment.
+wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/preview-fixture.php"
+
+wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/specialized-fixture.php"
+
+# Install the synthetic design schema only in this disposable CI environment.
+# Run through the real Abilities API and HTTP adapter, not just direct PHP.
+mkdir -p "$root/wp-content/mu-plugins"
+cp "$GITHUB_WORKSPACE/tests/integration/design-runtime-fixture.php" "$root/wp-content/mu-plugins/classic-avada-ci-design.php"
+wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/design-ability.php"
+export MCP_REGISTRY_PAGE_ID="$(wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php")"
+before_pages="$(wp --path="$root" post list --post_type=page --post_status=any --format=count)"
+MCP_DESIGN_FIXTURE=1 python3 -I tests/integration/mcp_http_test.py
+after_pages="$(wp --path="$root" post list --post_type=page --post_status=any --format=count)"
+test "$before_pages" = "$after_pages"
+echo "Actual page count unchanged by draft previews."
+MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
+wp --path="$root" eval 'if ( get_option("fusion_options") !== ["responsive"=>"1","mobile_zoom"=>"on","site_width"=>"1200px","unrelated_fixture"=>"keep"] ) { throw new RuntimeException("HTTP preview mutated actual option storage."); }'
+
+
+# Default read-only behavior was tested above. Opt in ONLY on this disposable
+# loopback WordPress installation, never in the licensed staging environment.
+MCP_DRAFT_MODE=disabled wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php"
+cp "$GITHUB_WORKSPACE/tests/integration/local-draft-opt-in.php" "$root/wp-content/mu-plugins/classic-avada-ci-draft-scope.php"
+MCP_LOCAL_DRAFT_TEST=1 python3 -I tests/integration/mcp_http_test.py
+MCP_DRAFT_MODE=direct wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php"
+# Two independent PHP processes contend for the same canonical plan.
+MCP_DRAFT_MODE=race wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php" > "$RUNNER_TEMP/draft-race-a.json" &
+race_a=$!
+MCP_DRAFT_MODE=race wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php" > "$RUNNER_TEMP/draft-race-b.json" &
+race_b=$!
+wait "$race_a"
+wait "$race_b"
+python3 -I - "$RUNNER_TEMP/draft-race-a.json" "$RUNNER_TEMP/draft-race-b.json" <<'PY'
+import json, sys
+results = [json.load(open(p)) for p in sys.argv[1:]]
+assert sorted(r["status"] for r in results) == ["created", "duplicate_refused"], results
+print("Concurrent local draft attempts acquired exactly one durable reservation.")
+PY
+wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-storage-verify.php"
+MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
+rm "$root/wp-content/mu-plugins/classic-avada-ci-draft-scope.php"
+MCP_DRAFT_MODE=disabled wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php"
+
+
+# Hosted grant controls in the SAME disposable CI database, with an invented
+# .invalid origin and minimal synthetic theme metadata. No external requests.
+kill "$server" 2>/dev/null || true
+mkdir -p "$root/wp-content/themes/Avada"
+printf '/*\nTheme Name: CI Synthetic Avada-shaped Theme\nVersion: 7.17.3\n*/\n' > "$root/wp-content/themes/Avada/style.css"
+printf '<?php // Synthetic theme placeholder only.\n' > "$root/wp-content/themes/Avada/index.php"
+wp --path="$root" option update home https://staging.example.invalid
+wp --path="$root" option update siteurl https://staging.example.invalid
+wp --path="$root" config set WP_ENVIRONMENT_TYPE staging
+cp "$GITHUB_WORKSPACE/tests/integration/staging-grant-fixture.php" "$root/wp-content/mu-plugins/classic-avada-ci-stage-grant.php"
+stage_fixture="$GITHUB_WORKSPACE/tests/integration/staging-draft-fixture.php"
+for variant in success publish_guard content_guard; do
+    grant_file="$RUNNER_TEMP/stage-grant-$variant.json"
+    MCP_CI_STAGE_VARIANT="$variant" wp --path="$root" eval-file "$stage_fixture" > "$grant_file"
+    if [ "$variant" = success ]; then
+        for mode in expired too_long stale_backup future_backup wrong_site wrong_origin bad_signature dual wrong_runtime; do
+            MCP_CI_STAGE_GRANT_FILE="$grant_file" MCP_CI_STAGE_GRANT_MODE="$mode" MCP_CI_STAGE_TEST=closed wp --path="$root" eval-file "$stage_fixture"
+        done
+        for mode in wrong_user role_denied filtered_origin; do
+            MCP_CI_STAGE_GRANT_FILE="$grant_file" MCP_CI_STAGE_GRANT_MODE="$mode" MCP_CI_STAGE_TEST=denied wp --path="$root" eval-file "$stage_fixture"
+        done
+        wp --path="$root" config set WP_ENVIRONMENT_TYPE production
+        MCP_CI_STAGE_GRANT_FILE="$grant_file" MCP_CI_STAGE_TEST=closed wp --path="$root" eval-file "$stage_fixture"
+        wp --path="$root" config set WP_ENVIRONMENT_TYPE staging
+    fi
+    MCP_CI_STAGE_GRANT_FILE="$grant_file" MCP_CI_STAGE_VARIANT="$variant" MCP_CI_STAGE_TEST=execute wp --path="$root" eval-file "$stage_fixture"
+    rm "$grant_file"
+done
+rm "$root/wp-content/mu-plugins/classic-avada-ci-stage-grant.php"
+wp --path="$root" option update home http://127.0.0.1:8089
+wp --path="$root" option update siteurl http://127.0.0.1:8089
+wp --path="$root" config set WP_ENVIRONMENT_TYPE local
+MCP_DRAFT_MODE=disabled wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php"
+MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
+echo "Default writer restored to closed; original fixture page and metadata unchanged."
