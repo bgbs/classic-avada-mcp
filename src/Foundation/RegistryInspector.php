@@ -44,12 +44,14 @@ final class RegistryInspector {
         }
 
         $definition = $registry[$id];
-        $fields = $this->parameters($definition);
-        $fields = $this->resolve_dependencies($fields);
+        $fields = $this->parameters($definition,$id);
+        $editor_hints=$this->editor_field_hints($id,$definition,$fields);
+        $fields = $this->resolve_dependencies($fields,$editor_hints);
         return [
             'id' => $id,
             'label' => $this->label($definition['name'] ?? $id),
             'fields' => array_values($fields),
+            'editor_generated_field_hints'=>$editor_hints,
             'metadata_only' => true,
             'schema_coverage' => 'partial_native_projection',
             'schema_context' => $this->schema_context(),
@@ -110,7 +112,20 @@ final class RegistryInspector {
         return array_slice($names,0,500);
     }
 
-    private function resolve_dependencies(array $fields):array {
+    /**
+     * Source-reviewed conditional metadata, not a fabricated live selector.
+     * The Post Cards type selector is generated only in editor context.
+     */
+    private function editor_field_hints(string $id,array $definition,array $fields):array {
+        if($id==='fusion_post_cards'&&defined('FUSION_BUILDER_VERSION')&&FUSION_BUILDER_VERSION==='3.17.3'&&
+            !isset($fields['post_type'])&&is_array($definition['defaults']??null)&&array_key_exists('post_type',$definition['defaults'])){
+            return ['post_type'=>['id'=>'post_type','type_hint'=>'select','availability'=>'editor_generated',
+                'choices_available'=>false,'evaluation_supported'=>false]];
+        }
+        return [];
+    }
+
+    private function resolve_dependencies(array $fields,array $editor_hints=[]):array {
         $components=[];
         foreach($fields as $id=>$field){
             foreach($field['details']['component_fields']??[] as $component){
@@ -119,7 +134,7 @@ final class RegistryInspector {
         }
         foreach($fields as &$field){
             if(!isset($field['details']['dependency_expression'])){continue;}
-            $resolve=function(array $node) use (&$resolve,$fields,$components):array {
+            $resolve=function(array $node) use (&$resolve,$fields,$components,$editor_hints):array {
                 if(($node['kind']??null)==='group'){
                     $node['children']=array_map($resolve,$node['children']);
                 }elseif(($node['kind']??null)==='rule'&&($node['reference']['scope']??null)==='field'){
@@ -128,6 +143,9 @@ final class RegistryInspector {
                     elseif(count($components[$id]??[])===1){
                         $node['reference']['resolution']='composite_component';
                         $node['reference']['component_of']=$components[$id][0];
+                    }elseif(isset($editor_hints[$id])){
+                        $node['reference']['scope']='editor_generated_field';
+                        $node['reference']['resolution']='requires_editor_context';
                     }else{$node['reference']['resolution']='unresolved_in_rest_projection';}
                 }
                 return $node;
@@ -142,7 +160,7 @@ final class RegistryInspector {
                 $ref=$node['reference'];
                 if(($ref['resolution']??null)==='local_field'){$summary['local']++;}
                 elseif(($ref['resolution']??null)==='composite_component'){$summary['composite']++;}
-                elseif(in_array($ref['scope']??null,['ancestor_container','parent','editor_context'],true)){$summary['context_required']++;}
+                elseif(in_array($ref['scope']??null,['ancestor_container','parent','editor_context','editor_generated_field'],true)){$summary['context_required']++;}
                 else{$summary['unresolved']++;}
             };
             $walk($expression);
@@ -320,19 +338,48 @@ final class RegistryInspector {
         return count($ids);
     }
 
-    private function parameters(array $definition): array {
+    private function parameters(array $definition,string $element=''): array {
         $fields = [];
         $params = $definition['params'] ?? [];
         if (!is_array($params)) {
             return [];
         }
-        foreach ($params as $param) {
+        foreach ($params as $key=>$param) {
             if (!is_array($param)) {
                 continue;
             }
+            $margin_placeholder=false;
+            if($element==='fusion_table'&&defined('FUSION_BUILDER_VERSION')&&FUSION_BUILDER_VERSION==='3.17.3'&&
+                $key==='fusion_margin_placeholder'&&($param['param_name']??null)==='margin'&&!isset($param['type'])&&
+                is_array($param['value']??null)&&count($param['value'])===4){
+                $expected=['margin_top','margin_right','margin_bottom','margin_left'];
+                if(array_diff($expected,array_keys($param['value']))===[]&&
+                    count(array_filter($param['value'],static fn($v)=>$v===''||SchemaProjection::dimension($v)))===4){
+                    $param['type']='dimension';
+                    $margin_placeholder=true;
+                }
+            }
             $row = $this->field($param['param_name'] ?? '', $param, 'heading');
             if ($row !== null) {
-                $fields[$row['id']] = $row + ['details' => SchemaProjection::field($row['id'], $param)];
+                $details=SchemaProjection::field($row['id'],$param);
+                if($margin_placeholder){
+                    $details['projection_source']='reviewed_margin_placeholder';
+                    $details['editor_expansion_required']=true;
+                    $details['compound_value_edit_supported']=false;
+                }
+                if($element==='fusion_post_cards'&&$row['id']==='columns'&&defined('FUSION_BUILDER_VERSION')&&
+                    FUSION_BUILDER_VERSION==='3.17.3'&&$row['type']==='range'&&
+                    (float)($param['min']??0)===-1.0&&(float)($param['step']??0)===0.5&&
+                    is_array($param['responsive']??null)){
+                    $details['responsive_value_semantics']=[
+                        'states'=>['medium','small'],
+                        'sentinels'=>[['value'=>'0','meaning'=>'automatic_breaking'],['value'=>'-1','meaning'=>'inherit_larger_state']],
+                        'fractional_layouts'=>['carousel','marquee','coverflow'],
+                        'other_layouts'=>'round_down',
+                        'effective_columns_verified'=>false,
+                    ];
+                }
+                $fields[$row['id']] = $row + ['details'=>$details];
             }
         }
         return $fields;

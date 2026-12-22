@@ -7,6 +7,7 @@ function wp_strip_all_tags($v){return strip_tags($v);}
 function get_template(){return 'Avada';}
 function fusion_builder_map(){}
 class WP_Error {public function __construct(public $code,public $message){}}
+define('FUSION_BUILDER_VERSION','3.17.3');
 require __DIR__.'/../src/Foundation/SchemaProjection.php';
 require __DIR__.'/../src/Foundation/RegistryInspector.php';
 $rule=static fn($name,$value,$op='==')=>['element'=>$name,'value'=>$value,'operator'=>$op];
@@ -43,4 +44,22 @@ check($fields['layout']['details']['dependency_expression']['children'][0]['refe
 $b=$i->element_schemas(['fusion_title','missing']);check(count($b['items'])===2&&$b['items'][0]['schema']===$s&&$b['items'][1]['error']==='element_unavailable','Batch schema mismatch.');
 check($i->element_schemas(['fusion_title','fusion_title']) instanceof WP_Error,'Duplicate batch accepted.');
 check($i->element_schemas(array_map(static fn($v)=>'id'.$v,range(1,9))) instanceof WP_Error,'Oversized batch accepted.');
+$GLOBALS['all_fusion_builder_elements']['fusion_table']=['name'=>'Table','params'=>[
+    'fusion_margin_placeholder'=>['param_name'=>'margin','value'=>['margin_top'=>'','margin_right'=>'','margin_bottom'=>'','margin_left'=>'']]
+]];
+$t=$i->element_schema('fusion_table')['fields'][0];
+check($t['type']==='dimension'&&count($t['details']['component_fields'])===4&&$t['details']['editor_expansion_required']&&!$t['details']['compound_value_edit_supported'],'Table margin placeholder not projected safely.');
+$GLOBALS['all_fusion_builder_elements']['fusion_table']['params']['fusion_margin_placeholder']['value']['margin_top']='opaque';
+check($i->element_schema('fusion_table')['fields'][0]['type']==='unknown','Unsupported margin placeholder guessed.');
+$GLOBALS['all_fusion_builder_elements']['fusion_post_cards']=['name'=>'Post Cards','defaults'=>['post_type'=>'post'],'params'=>[
+    ['param_name'=>'out_of_stock','type'=>'select','dependency'=>[$rule('post_type','product')]],
+    ['param_name'=>'columns','type'=>'range','min'=>'-1','max'=>'6','step'=>'0.5','responsive'=>['state'=>'large']]
+]];
+$pc=$i->element_schema('fusion_post_cards');$pf=array_column($pc['fields'],null,'id');
+check($pc['editor_generated_field_hints']['post_type']['availability']==='editor_generated'&&!$pc['editor_generated_field_hints']['post_type']['choices_available']&&!isset($pf['post_type']),'Invented live Post Type selector.');
+check($pf['out_of_stock']['details']['dependency_resolution_status']==='requires_editor_context'&&$pf['out_of_stock']['details']['dependency_reference_summary']['context_required']===1,'Known editor-only dependency not distinguished.');
+check($pf['columns']['details']['responsive_value_semantics']['sentinels']===[['value'=>'0','meaning'=>'automatic_breaking'],['value'=>'-1','meaning'=>'inherit_larger_state']],'Column sentinel semantics lost.');
+unset($GLOBALS['all_fusion_builder_elements']['fusion_post_cards']['defaults']);
+$pf=array_column($i->element_schema('fusion_post_cards')['fields'],null,'id');
+check($pf['out_of_stock']['details']['dependency_resolution_status']==='incomplete','Unattested editor control incorrectly resolved.');
 echo "Grouped dependency projection, scoped references, composite fields and batched schemas passed.\n";

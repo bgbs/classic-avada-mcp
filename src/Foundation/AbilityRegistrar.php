@@ -326,8 +326,8 @@ final class AbilityRegistrar {
         if(DraftWriteGate::available()){
             $writer=new DraftWriter();
             wp_register_ability(DraftWriter::ABILITY,[
-                'label'=>'Create a new local Avada draft page',
-                'description'=>'LOCAL TEST ONLY. Create one new unpublished page from an explicitly confirmed signed native plan. Durable duplicate protection. Never modifies an existing page. A needs_review result must not be retried automatically.',
+                'label'=>'Create a new explicitly approved Avada draft page',
+                'description'=>'SCOPED TEST ONLY. Create one new unpublished page from an explicitly confirmed signed native plan. Durable duplicate protection. Never modifies an existing page. A needs_review result must not be retried automatically.',
                 'category'=>self::CATEGORY,
                 'input_schema'=>DraftWriter::input_schema(),
                 'output_schema'=>['type'=>'object','additionalProperties'=>true],
@@ -369,7 +369,7 @@ final class AbilityRegistrar {
             'mcp',
             'classic-avada',
             'Classic Avada MCP',
-            DraftWriteGate::available()?'Classic Avada discovery and explicitly opted-in local draft creation (experimental).':'Read-only Classic Avada discovery (development preview).',
+            DraftWriteGate::available()?'Classic Avada discovery and explicitly scoped draft creation (experimental).':'Read-only Classic Avada discovery (development preview).',
             defined('AVADA_MCP_VERSION') ? AVADA_MCP_VERSION : '0.4.0-alpha.8',
             [\WP\MCP\Transport\HttpTransport::class],
             \WP\MCP\Infrastructure\ErrorHandling\ErrorLogMcpErrorHandler::class,

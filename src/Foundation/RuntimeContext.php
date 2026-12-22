@@ -49,7 +49,7 @@ final class RuntimeContext {
             ],
             'global_options_api_loaded' => is_callable(['Avada_Options', 'get_option_fields']),
             'write_tools_enabled' => DraftWriteGate::authorized(),
-            'draft_write_scope' => DraftWriteGate::authorized()?'explicit_local_only':'closed',
+            'draft_write_scope' => DraftWriteGate::authorized()?DraftWriteGate::mode():'closed',
             'compatibility_verified' => false,
         ];
     }
