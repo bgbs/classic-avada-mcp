@@ -1,5 +1,15 @@
 # Staging access recovery — operator handoff
 
+## Current operator-provided connection (21 December 2026)
+
+The owner reports that the MacBook's existing BevyWeb Cloudways SSH connection now authenticates via the local OpenSSH alias `bevyweb-macbook`. Use this alias for the authorized staging audit instead of the earlier missing identity. This is a local alias, not a portable connection or a credential; no private key, hostname/IP mapping, username or authentication material belongs in this public repository.
+
+The actual hosting launcher/configuration resides in the local hosting project, not this Git repository. On the MacBook, update only the target project's SSH alias selection to `bevyweb-macbook`, preserving existing host-key verification, identity isolation and application scoping. Do not change unrelated applications, global hosting defaults or WordPress/MCP settings. Inspect the effective SSH configuration without printing authentication details, then verify a non-interactive authenticated read-only probe. Confirm the exact WordPress application's home and site URLs before using WP-CLI or querying its database. Abort on an application mismatch.
+
+The owner-reported authentication is not yet independent evidence of WP-CLI access, backup availability, recovery or database integrity. See [the access report](testing/STAGING-ACCESS-REPORT.md) for the current verified/pending status. Continue with the checks below in the local Codex session that actually owns the SSH connection.
+
+## Recovery and audit procedure
+
 The licensed alpha.7 report identified a missing local SSH identity, not proof that the server rejected the approved public key. The MCP Application Password connection is working and is separate from SSH. Keep existing MCP authentication and host trust intact.
 
 1. Open the already-authorized hosting project on the machine where its SSH access was successfully configured. Ask local Codex to inspect the existing launcher/alias and effective SSH configuration offline. Confirm the intended staging application and the configured identity file's existence, ownership and permissions without printing key contents, credentials or connection secrets. Do not assume another application or machine uses the same key.
