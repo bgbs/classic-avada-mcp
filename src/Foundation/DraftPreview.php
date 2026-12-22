@@ -44,18 +44,40 @@ final class DraftPreview {
         }catch(InvalidArgumentException|RuntimeException $e){return new \WP_Error('avada_mcp_draft_plan_failed',$e->getMessage());}
     }
 
+    /** Shared validation for read-only verification and the local writer. */
+    public function verified_plan(array $input):array {
+        if(count($input)!==4||!is_array($input['plan']??null)||!is_array($input['receipt']??null)||
+            !is_string($input['policy_snapshot']??null)||!is_string($input['plan_hash']??null)){
+            throw new InvalidArgumentException('Invalid draft receipt input.');
+        }
+        $compiled=$this->compile($input['plan']);
+        if(!hash_equals($compiled['policy_snapshot'],$input['policy_snapshot'])||
+            !hash_equals($compiled['plan_hash'],$input['plan_hash'])||
+            !ChangeReceipt::verify($input['receipt'],'draft-plan',0,$compiled['policy_snapshot'],$compiled['plan_hash'],[$compiled['normalized_plan']])){
+            throw new RuntimeException('Invalid, expired, stale or mismatched draft receipt.');
+        }
+        return $compiled;
+    }
+
     public function verify(array $input){
         try{
-            $compiled=$this->compile($input['plan']);
-            if(!hash_equals($compiled['policy_snapshot'],$input['policy_snapshot'])||
-                !hash_equals($compiled['plan_hash'],$input['plan_hash'])||
-                !ChangeReceipt::verify($input['receipt'],'draft-plan',0,$compiled['policy_snapshot'],$compiled['plan_hash'],[$compiled['normalized_plan']])){
-                return new \WP_Error('avada_mcp_draft_plan_failed','Invalid, expired, stale or mismatched draft receipt.');
-            }
+            $compiled=$this->verified_plan($input);
             $response=$this->response($compiled);
             unset($response['proposed_source']);
             return ['verified'=>true]+$response;
         }catch(InvalidArgumentException|RuntimeException $e){return new \WP_Error('avada_mcp_draft_plan_failed',$e->getMessage());}
+    }
+
+    public static function verification_schema():array {
+        return ['type'=>'object','properties'=>[
+            'plan'=>self::input_schema(),
+            'policy_snapshot'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+            'plan_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+            'receipt'=>['type'=>'object','properties'=>[
+                'signature'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
+                'expires_at'=>['type'=>'integer','minimum'=>1],
+            ],'required'=>['signature','expires_at'],'additionalProperties'=>false],
+        ],'required'=>['plan','policy_snapshot','plan_hash','receipt'],'additionalProperties'=>false];
     }
 
     public static function input_schema():array {

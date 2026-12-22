@@ -48,7 +48,8 @@ final class RuntimeContext {
                 'acf_loaded'=>function_exists('acf_get_field'),
             ],
             'global_options_api_loaded' => is_callable(['Avada_Options', 'get_option_fields']),
-            'write_tools_enabled' => false,
+            'write_tools_enabled' => DraftWriteGate::authorized(),
+            'draft_write_scope' => DraftWriteGate::authorized()?'explicit_local_only':'closed',
             'compatibility_verified' => false,
         ];
     }

@@ -34,3 +34,28 @@ test "$before_pages" = "$after_pages"
 echo "Actual page count unchanged by draft previews."
 MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
 wp --path="$root" eval 'if ( get_option("fusion_options") !== ["responsive"=>"1","mobile_zoom"=>"on","site_width"=>"1200px","unrelated_fixture"=>"keep"] ) { throw new RuntimeException("HTTP preview mutated actual option storage."); }'
+
+
+# Default read-only behavior was tested above. Opt in ONLY on this disposable
+# loopback WordPress installation, never in the licensed staging environment.
+MCP_DRAFT_MODE=disabled wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php"
+cp "$GITHUB_WORKSPACE/tests/integration/local-draft-opt-in.php" "$root/wp-content/mu-plugins/classic-avada-ci-draft-scope.php"
+MCP_LOCAL_DRAFT_TEST=1 python3 -I tests/integration/mcp_http_test.py
+MCP_DRAFT_MODE=direct wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php"
+# Two independent PHP processes contend for the same canonical plan.
+MCP_DRAFT_MODE=race wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php" > "$RUNNER_TEMP/draft-race-a.json" &
+race_a=$!
+MCP_DRAFT_MODE=race wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php" > "$RUNNER_TEMP/draft-race-b.json" &
+race_b=$!
+wait "$race_a"
+wait "$race_b"
+python3 -I - "$RUNNER_TEMP/draft-race-a.json" "$RUNNER_TEMP/draft-race-b.json" <<'PY'
+import json, sys
+results = [json.load(open(p)) for p in sys.argv[1:]]
+assert sorted(r["status"] for r in results) == ["created", "duplicate_refused"], results
+print("Concurrent local draft attempts acquired exactly one durable reservation.")
+PY
+wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-storage-verify.php"
+MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
+rm "$root/wp-content/mu-plugins/classic-avada-ci-draft-scope.php"
+MCP_DRAFT_MODE=disabled wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php"

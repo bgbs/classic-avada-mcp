@@ -321,16 +321,25 @@ final class AbilityRegistrar {
 
         $this->register(self::TOOLS[26], 'Verify a draft plan receipt',
             'Recompile a new draft proposal against the current reviewed native schema and authenticated identity. Verifies signed receipt, source and policy hashes; no creation or write authorization.',
-            ['type'=>'object','properties'=>[
-                'plan'=>DraftPreview::input_schema(),
-                'policy_snapshot'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
-                'plan_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
-                'receipt'=>['type'=>'object','properties'=>[
-                    'signature'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
-                    'expires_at'=>['type'=>'integer','minimum'=>1],
-                ],'required'=>['signature','expires_at'],'additionalProperties'=>false],
-            ],'required'=>['plan','policy_snapshot','plan_hash','receipt'],'additionalProperties'=>false],
-            static fn($input)=>$draft->verify($input));
+            DraftPreview::verification_schema(),static fn($input)=>$draft->verify($input));
+
+        if(DraftWriteGate::available()){
+            $writer=new DraftWriter();
+            wp_register_ability(DraftWriter::ABILITY,[
+                'label'=>'Create a new local Avada draft page',
+                'description'=>'LOCAL TEST ONLY. Create one new unpublished page from an explicitly confirmed signed native plan. Durable duplicate protection. Never modifies an existing page. A needs_review result must not be retried automatically.',
+                'category'=>self::CATEGORY,
+                'input_schema'=>DraftWriter::input_schema(),
+                'output_schema'=>['type'=>'object','additionalProperties'=>true],
+                'permission_callback'=>[DraftWriteGate::class,'authorized'],
+                'execute_callback'=>static fn($input)=>$writer->create($input),
+                'meta'=>[
+                    'public'=>false,'show_in_rest'=>false,
+                    'annotations'=>['readonly'=>false,'destructive'=>false,'idempotent'=>true],
+                    'mcp'=>['type'=>'tool','public'=>false],
+                ],
+            ]);
+        }
     }
 
     private function register(string $name, string $label, string $description, array $input, callable $execute): void {
@@ -365,7 +374,7 @@ final class AbilityRegistrar {
             [\WP\MCP\Transport\HttpTransport::class],
             \WP\MCP\Infrastructure\ErrorHandling\ErrorLogMcpErrorHandler::class,
             null,
-            self::TOOLS,
+            DraftWriteGate::available()?array_merge(self::TOOLS,[DraftWriter::ABILITY]):self::TOOLS,
             [],
             [],
             [self::class, 'authorized']

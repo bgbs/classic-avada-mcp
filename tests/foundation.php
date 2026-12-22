@@ -50,6 +50,7 @@ require __DIR__ . '/../src/Foundation/MenuPreview.php';
 require __DIR__ . '/../src/Foundation/BuilderSettings.php';
 require __DIR__ . '/../src/Foundation/BuilderContent.php';
 require __DIR__ . '/../src/Foundation/DraftPreview.php';
+require __DIR__ . '/../src/Foundation/DraftWriteGate.php';
 require __DIR__ . '/../src/Foundation/AbilityRegistrar.php';
 require __DIR__ . '/../src/Plugin.php';
 

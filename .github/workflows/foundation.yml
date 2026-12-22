@@ -46,6 +46,11 @@ jobs:
         run: php tests/dependencies.php
       - name: Test deterministic draft compilation and signed receipts
         run: php tests/draft-plan.php
+      - name: Test local-only draft writer scope
+        run: |
+          for mode in unset local production staging hosted multisite wrong_site wrong_url anonymous other_admin editor no_create; do
+            php tests/draft-write-gate.php "$mode"
+          done
   package-preview:
     needs: php
     runs-on: ubuntu-latest

@@ -61,7 +61,7 @@ def call(method, params=None, ident=2):
 status, _, body = call("tools/list")
 assert status == 200 and "result" in body, f"Tools list failed: {status} {body}"
 names = {tool["name"] for tool in body["result"]["tools"]}
-assert names == {
+expected_names = {
     "classic-avada-get-context",
     "classic-avada-list-elements",
     "classic-avada-get-element-schema",
@@ -89,13 +89,44 @@ assert names == {
     "classic-avada-get-element-schemas",
     "classic-avada-preview-draft-page",
     "classic-avada-verify-draft-plan",
-}, f"Unexpected tool allowlist: {names}"
-if os.environ.get("MCP_DESIGN_FIXTURE") == "1":
+}
+local_writer = os.environ.get("MCP_LOCAL_DRAFT_TEST") == "1"
+if local_writer:
+    expected_names.add("classic-avada-create-draft-page")
+assert names == expected_names, f"Unexpected tool allowlist: {names}"
+if local_writer or os.environ.get("MCP_DESIGN_FIXTURE") == "1":
     def design_call(name, args):
         status, _, body = call("tools/call", {"name": "classic-avada-" + name, "arguments": args})
         assert status == 200 and "result" in body and not body["result"].get("isError"), f"{name} failed: {status} {body}"
         result = body["result"].get("structuredContent")
         return result if result is not None else json.loads(body["result"]["content"][0]["text"])
+
+    if local_writer:
+        context = design_call("get-context", {})
+        assert context["write_tools_enabled"] and context["draft_write_scope"] == "explicit_local_only"
+        plan = {"title": "CI HTTP draft", "containers": [{"columns": [{"elements": [
+            {"kind": "title", "size": "2", "content": "A & B"},
+            {"kind": "text", "format": "rich", "content": "<p>Reviewed <strong>text</strong></p>"}
+        ]}]}]}
+        draft = design_call("preview-draft-page", plan)
+        proof = {"plan": plan, "policy_snapshot": draft["policy_snapshot"], "plan_hash": draft["plan_hash"],
+                 "receipt": draft["receipt"], "confirm_create": True}
+        for bad in [dict(proof, confirm_create=False), dict(proof, plan=dict(plan, title="Tampered")), dict(proof, page_id=1)]:
+            status, _, body = call("tools/call", {"name": "classic-avada-create-draft-page", "arguments": bad})
+            assert status >= 400 or "error" in body or body.get("result", {}).get("isError"), "Unsafe creation accepted"
+        result = design_call("create-draft-page", proof)
+        assert result["status"] == "created" and result["persisted"] and result["storage_verified"]
+        assert result["post_id"] > 0 and result["post_status"] == "draft" and result["source_hash"] == draft["source_hash"]
+        saved_id = result["post_id"]
+        duplicate = design_call("create-draft-page", proof)
+        assert duplicate["status"] == "duplicate_refused" and duplicate["post_id"] == saved_id and not duplicate["persisted"]
+        new_preview = design_call("preview-draft-page", plan)
+        proof.update(policy_snapshot=new_preview["policy_snapshot"], plan_hash=new_preview["plan_hash"], receipt=new_preview["receipt"])
+        assert design_call("create-draft-page", proof)["status"] == "duplicate_refused"
+        inspection = design_call("inspect-page", {"page_id": saved_id})
+        assert inspection["source_hash"] == draft["source_hash"] and inspection["document_editable"]
+        print("Real HTTP MCP local draft creation, independent byte verification, replay protection and inspection passed.")
+        raise SystemExit(0)
 
     ids = ["responsive", "mobile_zoom", "site_width"]
     baseline = design_call("get-global-design", {"ids": ids})
