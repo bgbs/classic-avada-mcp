@@ -16,13 +16,16 @@ use RuntimeException;
  * Repository-only native update experiment for disposable WP-CLI CI fixtures.
  * NOT packaged, registered with MCP, or suitable for a licensed/hosted site.
  *
- * A post-row lock serializes cooperating experiments and preceding committed
- * native writes. It cannot prevent a subsequent stale native editor request
- * from overwriting a successful edit. Arbitrary hooks/transactions/external
- * side effects are not isolated by this experiment.
+ * All cooperating test paths use a shared post-row lock and version. The
+ * repository-only native entry wrapper tests stale submissions, not a live
+ * browser/Avada integration. Unwrapped writers, arbitrary hooks, transactions
+ * and external side effects remain outside the experiment.
  */
 final class LocalDraftEditExperiment {
-    private const KIND='ci-existing-draft-text-v1';
+    private const KIND='ci-existing-draft-text-v2';
+    private const EDITOR_KIND='ci-native-editor-session-v1';
+    public const CONFLICT='This page has changed since you opened it. Your changes have not been saved. Reload the page to review the latest version before continuing.';
+    public const VERSION_PREFIX='_classic_avada_ci_edit_version_';
     private const SETTINGS=['home','siteurl','fusion_options','fusion_builder_settings',
         'fusion_tb_layout_default','show_on_front','page_on_front','page_for_posts'];
 
@@ -50,7 +53,7 @@ final class LocalDraftEditExperiment {
         if($wpdb->query($sql)===false||$wpdb->last_error!==''){throw new RuntimeException('transaction_command_failed');}
     }
 
-    private static function capture(int $id,bool $locking=false):array {
+    private static function capture(int $id,bool $locking=false,bool $allow_editor_lock=false):array {
         global $wpdb;
         $lock=$locking?' FOR UPDATE':'';
         $posts=self::rows($wpdb->prepare("SELECT * FROM {$wpdb->posts} WHERE ID=%d LIMIT 2".$lock,$id),1);
@@ -65,7 +68,7 @@ final class LocalDraftEditExperiment {
         foreach($meta as $row){$values[$row['meta_key']][]=$row['meta_value'];}
         // Reject any editor lock, including one's own or a stale lock. Do not
         // remove or refresh it. The CI experiment needs an unattended draft.
-        if(isset($values['_edit_lock'])){throw new RuntimeException('editor_lock_present');}
+        if(!$allow_editor_lock&&isset($values['_edit_lock'])){throw new RuntimeException('editor_lock_present');}
         $marker=$values[DraftWriter::MARKER]??[];
         if(($values['fusion_builder_status']??[])!==['active']||count($marker)!==1||
             !preg_match('/^_classic_avada_mcp_draft_v1_[a-f0-9]{64}$/D',$marker[0])||
@@ -93,7 +96,12 @@ final class LocalDraftEditExperiment {
         foreach(['home','siteurl'] as $name){
             if(!isset($origins[$name])||rtrim($origins[$name],'/')!==rtrim($scope[$name],'/')){throw new RuntimeException('raw_origin_mismatch');}
         }
-        $state=['post'=>$p,'meta'=>$meta,'record'=>$records,'revisions'=>$revisions,'revision_meta'=>$revision_meta,'settings'=>$settings];
+        $versions=self::rows($wpdb->prepare("SELECT option_name,option_value,autoload FROM {$wpdb->options} WHERE option_name=%s LIMIT 2".$lock,self::VERSION_PREFIX.$id),1);
+        if(count($versions)!==1||!preg_match('/^[1-9][0-9]{0,8}$/D',$versions[0]['option_value'])||
+            !in_array($versions[0]['autoload'],['no','off'],true)){
+            throw new RuntimeException('version_state_invalid');
+        }
+        $state=['post'=>$p,'meta'=>$meta,'record'=>$records,'revisions'=>$revisions,'revision_meta'=>$revision_meta,'settings'=>$settings,'version'=>$versions[0]];
         if(strlen(serialize($state))>1048576){throw new RuntimeException('snapshot_budget_exceeded');}
         return $state;
     }
@@ -216,6 +224,7 @@ final class LocalDraftEditExperiment {
             if(is_wp_error($updated)||(int)$updated!==$id||!$guard_seen){throw new RuntimeException('native_update_failed');}
             $after=self::capture($id,true);
             self::verify_update($before,$after,$p['source']);
+            $after=self::advance_version($id,$after,false);
             // A lost savepoint is evidence that a hook changed the
             // transaction boundary; never call that a verified commit.
             self::query('RELEASE SAVEPOINT classic_avada_ci_edit');
@@ -226,7 +235,7 @@ final class LocalDraftEditExperiment {
                 return ['status'=>'needs_review','reason'=>'post_commit_verification_failed'];
             }
             return ['status'=>'updated','source_hash'=>$p['after_hash'],'revision_count'=>count($after['revisions']),
-                'selected_storage_verified'=>true,'semantic_equivalence_verified'=>false];
+                'selected_storage_verified'=>true,'semantic_equivalence_verified'=>false,'version'=>(int)$after['version']['option_value']];
         }catch(\Throwable $e){
             $reason=$e instanceof RuntimeException&&preg_match('/^[a-z_]{1,80}$/D',$e->getMessage())?$e->getMessage():'experiment_interrupted';
             if($started){
@@ -247,12 +256,190 @@ final class LocalDraftEditExperiment {
         }
     }
 
+    /** The version row is private to this CI experiment. All participating
+     * parent writes advance it in the SAME transaction as post/meta changes.
+     * It is deliberately excluded from ordinary WP option cache reads. */
+    private static function advance_version(int $id,array $state,bool $allow_lock):array {
+        global $wpdb;
+        $old=$state['version']['option_value'];
+        if((int)$old>=999999999){throw new RuntimeException('version_limit_reached');}
+        $next=(string)((int)$old+1);
+        $n=$wpdb->query($wpdb->prepare("UPDATE {$wpdb->options} SET option_value=%s WHERE option_name=%s AND BINARY option_value=%s",
+            $next,self::VERSION_PREFIX.$id,$old));
+        if($n!==1||$wpdb->last_error!==''){throw new RuntimeException('version_compare_failed');}
+        $state['version']['option_value']=$next;
+        if(self::capture($id,true,$allow_lock)!==$state){throw new RuntimeException('version_verification_failed');}
+        return $state;
+    }
+
+    // Editor snapshots exclude only normal lock/last-editor bookkeeping and
+    // revision rows, which may change during isolated autosave. All other
+    // parent bytes, settings, ledger and version remain part of the proof.
+    private static function editor_fingerprint(array $state):string {
+        unset($state['revisions'],$state['revision_meta']);
+        $state['meta']=array_values(array_filter($state['meta'],static fn($r)=>!in_array($r['meta_key'],['_edit_lock','_edit_last'],true)));
+        return ChangeReceipt::snapshot(self::EDITOR_KIND,[hash('sha256',serialize($state))]);
+    }
+
+    /** Models a native editor load in the disposable test harness. No real
+     * browser form integration, token injection, or native lock modification. */
+    public static function editor_open(int $id):array {
+        self::scope($id);
+        $a=self::capture($id,false,true);
+        $b=self::capture($id,false,true);
+        if($a!==$b){throw new RuntimeException('editor_open_state_changed');}
+        $snapshot=self::editor_fingerprint($a);$version=(int)$a['version']['option_value'];
+        return ['page_id'=>$id,'snapshot'=>$snapshot,'version'=>$version,
+            'receipt'=>ChangeReceipt::issue(self::EDITOR_KIND,$id,$snapshot,$snapshot,[$version])];
+    }
+
+    /** Test-only entry boundary wrapping the WHOLE native operation,
+     * including the metadata writes that edit_post makes before wp_update_post.
+     * This is not registered with WordPress/Avada's live HTTP routes. */
+    public static function editor_submit(array $token,string $mode,string $content,string $nonce,string $template='100-width.php'):array {
+        $id=$token['page_id']??null;$started=false;$before=null;$attempted=false;
+        try{
+            if(!is_int($id)||count($token)!==4||!is_string($token['snapshot']??null)||
+                !is_int($token['version']??null)||$token['version']<1||!is_array($token['receipt']??null)||
+                !in_array($mode,['manual','classic_autosave','rest_autosave'],true)||
+                strlen($content)>131072||preg_match('//u',$content)!==1||
+                !in_array($template,['100-width.php','default'],true)){
+                throw new RuntimeException('invalid_editor_submission');
+            }
+            self::scope($id);
+            if(!wp_verify_nonce($nonce,'update-post_'.$id)||
+                !ChangeReceipt::verify($token['receipt'],self::EDITOR_KIND,$id,$token['snapshot'],$token['snapshot'],[$token['version']])){
+                throw new RuntimeException('invalid_editor_proof');
+            }
+            self::transactional_tables();
+            self::query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            self::query('START TRANSACTION');$started=true;
+            self::query('SAVEPOINT classic_avada_ci_native');
+            $before=self::capture($id,true,true);
+            if((int)$before['version']['option_value']!==$token['version']){
+                throw new RuntimeException('editor_version_conflict');
+            }
+            if(!hash_equals(self::editor_fingerprint($before),$token['snapshot'])){
+                throw new RuntimeException('editor_snapshot_conflict');
+            }
+            clean_post_cache($id);
+            self::scope($id);
+            if(self::capture($id,true,true)!==$before||
+                !ChangeReceipt::verify($token['receipt'],self::EDITOR_KIND,$id,$token['snapshot'],$token['snapshot'],[$token['version']])){
+                throw new RuntimeException('editor_snapshot_conflict');
+            }
+            if(!function_exists('edit_post')){require_once ABSPATH.'wp-admin/includes/post.php';}
+            $other_lock=wp_check_post_lock($id);
+            if($mode==='manual'&&$other_lock){throw new RuntimeException('editor_lock_conflict');}
+            $revision_only=$mode!=='manual'&&(bool)$other_lock;
+            $row=$before['post'];
+            $form=['post_id'=>$id,'post_ID'=>$id,'post_type'=>'page','post_status'=>'draft',
+                'post_title'=>$row['post_title'],'content'=>$content,'excerpt'=>$row['post_excerpt'],
+                'post_author'=>(int)$row['post_author'],'post_parent'=>(int)$row['post_parent'],
+                'comment_status'=>$row['comment_status'],'ping_status'=>$row['ping_status'],
+                '_wpnonce'=>$nonce];
+            if($mode==='manual'){$form['page_template']=$template;}
+            $attempted=true;
+            if($mode==='manual'){
+                $native=edit_post(wp_slash($form));
+            }elseif($mode==='classic_autosave'){
+                $native=wp_autosave($form);
+            }else{
+                // Real core REST route dispatch inside the authenticated CLI
+                // process. This tests controller behavior, not HTTP auth or
+                // transport middleware/token propagation in a browser.
+                $request=new \WP_REST_Request('POST','/wp/v2/pages/'.$id.'/autosaves');
+                $request->set_param('title',$row['post_title']);
+                $request->set_param('content',$content);
+                $request->set_param('excerpt',$row['post_excerpt']);
+                $response=rest_do_request($request);
+                if($response->is_error()){throw new RuntimeException('native_autosave_failed');}
+                $native=$response->get_data()['id']??null;
+            }
+            if(is_wp_error($native)||!is_int($native)||$native<1){throw new RuntimeException('native_editor_operation_failed');}
+            $after=self::capture($id,true,true);
+            if($revision_only){
+                self::verify_isolated_autosave($before,$after,$id,$native,$content);
+            }else{
+                if($native!==$id||$after['post']['post_content']!==$content||
+                    $after['post']['post_title']!==$row['post_title']){
+                    throw new RuntimeException('native_parent_save_mismatch');
+                }
+                self::verify_native_parent($before,$after);
+                $after=self::advance_version($id,$after,true);
+            }
+            self::query('RELEASE SAVEPOINT classic_avada_ci_native');
+            self::query('COMMIT');$started=false;
+            clean_post_cache($id);
+            if(self::capture($id,false,true)!==$after){return ['status'=>'needs_review','reason'=>'editor_post_commit_mismatch'];}
+            return ['status'=>$revision_only?'revision_only':'saved','version'=>(int)$after['version']['option_value'],
+                'parent_updated'=>!$revision_only,'revision_id'=>$revision_only?$native:null];
+        }catch(\Throwable $e){
+            $reason=$e instanceof RuntimeException&&preg_match('/^[a-z_]{1,80}$/D',$e->getMessage())?$e->getMessage():'editor_operation_interrupted';
+            if($started){
+                try{
+                    self::query('ROLLBACK');$started=false;
+                    clean_post_cache($id);
+                    if($before!==null&&self::capture($id,false,true)!==$before){return ['status'=>'needs_review','reason'=>'editor_rollback_mismatch'];}
+                }catch(\Throwable $ignored){return ['status'=>'needs_review','reason'=>'editor_rollback_unverified'];}
+            }
+            if(in_array($reason,['editor_version_conflict','editor_snapshot_conflict','editor_lock_conflict'],true)){
+                return ['status'=>'conflict','reason'=>$reason,'http_status'=>409,'message'=>self::CONFLICT];
+            }
+            return ['status'=>$attempted?'rolled_back':'refused','reason'=>$reason];
+        }
+    }
+
+    private static function verify_native_parent(array $before,array $after):void {
+        foreach(['record','settings','version'] as $key){
+            if($before[$key]!==$after[$key]){throw new RuntimeException('native_parent_scope_changed');}
+        }
+        $old=$before['post'];$new=$after['post'];
+        foreach(['post_content','post_modified','post_modified_gmt','post_date','post_date_gmt'] as $field){unset($old[$field],$new[$field]);}
+        if($old!==$new){throw new RuntimeException('native_parent_identity_changed');}
+        $exclude=['_fusion','_wp_page_template','_edit_lock','_edit_last'];
+        $remaining=static fn($state)=>array_values(array_filter($state['meta'],static fn($r)=>!in_array($r['meta_key'],$exclude,true)));
+        if($remaining($before)!==$remaining($after)){throw new RuntimeException('unexpected_native_parent_metadata');}
+        self::verify_prior_revisions($before,$after,false);
+    }
+
+    private static function verify_prior_revisions(array $before,array $after,bool $allow_current_autosave):void {
+        $new=array_column($after['revisions'],null,'ID');
+        foreach($before['revisions'] as $r){
+            if($allow_current_autosave&&(int)$r['post_author']===get_current_user_id()&&
+                str_contains($r['post_name'],'-autosave-')){continue;}
+            $id=$r['ID'];
+            if(($new[$id]??null)!==$r||$after['revision_meta'][$id]!==$before['revision_meta'][$id]){
+                throw new RuntimeException('native_prior_revision_changed');
+            }
+        }
+    }
+
+    private static function verify_isolated_autosave(array $before,array $after,int $id,int $revision,string $content):void {
+        foreach(['post','meta','record','settings','version'] as $key){
+            if($before[$key]!==$after[$key]){throw new RuntimeException('autosave_changed_parent');}
+        }
+        self::verify_prior_revisions($before,$after,true);
+        $rows=array_column($after['revisions'],null,'ID');$saved=$rows[$revision]??null;
+        $old=array_column($before['revisions'],null,'ID');
+        foreach(array_diff_key($rows,$old) as $key=>$added){
+            if((int)$key!==$revision){throw new RuntimeException('autosave_unexpected_revision');}
+        }
+        $own=array_values(array_filter($after['revisions'],static fn($r)=>
+            (int)$r['post_author']===get_current_user_id()&&str_contains($r['post_name'],'-autosave-')));
+        if(!is_array($saved)||count($own)!==1||(int)$own[0]['ID']!==$revision||
+            (int)$saved['post_parent']!==$id||$saved['post_status']!=='inherit'||
+            $saved['post_content']!==$content||wp_is_post_autosave($revision)!==$id){
+            throw new RuntimeException('isolated_autosave_unverified');
+        }
+    }
+
     private static function verify_update(array $before,array $after,string $source):void {
         $a=$before['post'];$b=$after['post'];
         if($b['post_content']!==$source){throw new RuntimeException('stored_content_mismatch');}
         foreach(['post_content','post_modified','post_modified_gmt'] as $name){unset($a[$name],$b[$name]);}
         if($a!==$b){throw new RuntimeException('unexpected_post_fields_changed');}
-        foreach(['meta','record','settings'] as $key){
+        foreach(['meta','record','settings','version'] as $key){
             if($before[$key]!==$after[$key]){throw new RuntimeException('unexpected_metadata_or_settings_changed');}
         }
         $old=array_column($before['revisions'],null,'ID');

@@ -15,7 +15,7 @@ add_filter('theme_page_templates',static function(array $templates):array{
 edit_check(DraftWriteGate::mode()==='explicit_local_only'&&DraftWriteGate::authorized()&&!wp_using_ext_object_cache(),'Disposable fixture scope missing.');
 $mode=getenv('MCP_CI_EDIT_MODE')?:'setup';
 if($mode==='setup'){
-    $plan=['title'=>'CI existing native draft experiment','containers'=>[['columns'=>[['elements'=>[
+    $plan=['title'=>getenv('MCP_CI_EDIT_VARIANT')==='editor'?'CI versioned editor session fixture':'CI existing native draft experiment','containers'=>[['columns'=>[['elements'=>[
         ['kind'=>'title','content'=>'Original fixture heading','size'=>'2'],
         ['kind'=>'text','format'=>'rich','content'=>'<p>Preserve <strong>this block</strong></p>'],
     ]]]]]];
@@ -34,6 +34,7 @@ if($mode==='setup'){
     edit_check(wp_update_post(wp_slash(['ID'=>$id,'post_content'=>$source]),true)===$id,'Synthetic native-shaped baseline update failed.');
     update_post_meta($id,'_fusion',['layout'=>'wide','unrelated_fixture'=>'preserve']);
     update_post_meta($id,'_wp_page_template','100-width.php');
+    edit_check(add_option(Edit::VERSION_PREFIX.$id,'1','',false),'Version initialization failed.');
     echo $id;return;
 }
 $id=(int)getenv('MCP_CI_EDIT_ID');
@@ -56,6 +57,7 @@ if($mode==='race_verify'){
     edit_check(Edit::apply($revert)['status']==='updated','Explicit signed text revert failed.');
     edit_check(str_contains(get_post($id)->post_content,'Original fixture heading')&&get_post_status($id)==='draft','Original text not restored.');
     edit_check(wp_trash_post($id)!==false&&get_post_status($id)==='trash','Known CI fixture cleanup failed.');
+    delete_option(Edit::VERSION_PREFIX.$id);
     echo "Concurrent same-proof rejection, signed native revert and fixture cleanup passed.\n";return;
 }
 $original=get_post($id)->post_content;

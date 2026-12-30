@@ -81,6 +81,13 @@ PY
 MCP_CI_EDIT_MODE=race_verify wp --path="$root" eval-file "$edit_fixture"
 rm "$MCP_CI_EDIT_PROOF" "$RUNNER_TEMP/edit-race-a.json" "$RUNNER_TEMP/edit-race-b.json"
 unset MCP_CI_EDIT_ID MCP_CI_EDIT_PROOF
+# A separate owned synthetic draft models editor-open tokens. Each autosave
+# path runs in a fresh CLI process because core defines DOING_AUTOSAVE.
+export MCP_CI_EDITOR_ID="$(MCP_CI_EDIT_VARIANT=editor MCP_CI_EDIT_MODE=setup wp --path="$root" eval-file "$edit_fixture")"
+for mode in manual classic_parent classic_revision rest_parent rest_revision cleanup; do
+    MCP_CI_EDITOR_MODE="$mode" wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/versioned-editor-session.php"
+done
+unset MCP_CI_EDITOR_ID
 MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
 rm "$root/wp-content/mu-plugins/classic-avada-ci-draft-scope.php"
 MCP_DRAFT_MODE=disabled wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php"
