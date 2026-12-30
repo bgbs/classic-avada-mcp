@@ -48,6 +48,8 @@ jobs:
         run: php tests/draft-plan.php
       - name: Test native save comparison without licensed source
         run: php tests/native-save-comparison.php
+      - name: Test explicit client conflict reconciliation model
+        run: node tests/integration/editor-conflict-client-test.mjs
       - name: Test local-only draft writer scope
         run: |
           for mode in unset local production staging hosted multisite wrong_site wrong_url anonymous other_admin editor no_create; do

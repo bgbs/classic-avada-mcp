@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { ConflictWork } from "./editor-conflict-client.mjs";
+
+const old = { token: { version: 1, generation: "old", snapshot: "old-proof" }, content: "Old server copy" };
+const latest = { token: { version: 2, generation: "new", snapshot: "new-proof" }, content: "New server copy" };
+const work = { content: "My unsaved edits", pageOptions: { spacing: "12px" }, template: "100-width.php" };
+const session = new ConflictWork(old);
+session.setWork(work);
+session.heartbeat({ status: "lock_refreshed", token: latest.token });
+assert.deepEqual(session.request(), { token: old.token, form: work });
+session.heartbeat({ status: "conflict", token: latest.token });
+assert.throws(() => session.request());
+assert.equal(session.exportWork(), JSON.stringify(work));
+assert.throws(() => session.reconcile(work));
+assert.deepEqual(session.reloadForReview(latest), { latest: latest.content, unsaved: work });
+assert.throws(() => session.request());
+assert.equal(session.exportWork(), JSON.stringify(work));
+const merged = { ...work, content: "Explicitly reconciled with New server copy" };
+session.reconcile(merged);
+assert.deepEqual(session.request(), { token: latest.token, form: merged });
+session.saveResult({ status: "saved" });
+assert.throws(() => session.request());
+const second = new ConflictWork(old);
+second.setWork(work);
+second.saveResult({ status: "conflict" });
+assert.throws(() => second.request());
+assert.deepEqual(JSON.parse(second.exportWork()), work);
+console.log("Client conflict model preserves unsaved form bytes, ignores heartbeat token changes and requires explicit reconciliation.");

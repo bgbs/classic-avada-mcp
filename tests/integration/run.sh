@@ -129,6 +129,23 @@ MCP_CI_INTEGRITY_MODE=generation wp --path="$root" eval-file "$integrity"
 MCP_CI_INTEGRITY_MODE=cleanup wp --path="$root" eval-file "$integrity"
 rm -rf "$MCP_CI_INTEGRITY_DIR"
 unset MCP_CI_INTEGRITY_DIR MCP_CI_INTEGRITY_ID
+# Install a test-only HTTP adapter AFTER CLI tests. Its fixture ID and
+# private generation are scoped to the new loopback PHP server process.
+kill "$server" 2>/dev/null || true
+wait "$server" 2>/dev/null || true
+export MCP_CI_HTTP_EDITOR_ID="$(MCP_CI_EDIT_VARIANT=integrity MCP_CI_EDIT_MODE=setup wp --path="$root" eval-file "$edit_fixture")"
+cp "$GITHUB_WORKSPACE/tests/integration/editor-http-fixture.php" "$root/wp-content/mu-plugins/classic-avada-ci-editor-http.php"
+php -S 127.0.0.1:8089 -t "$root" > "$RUNNER_TEMP/avada-editor-http.log" 2>&1 &
+server=$!
+for i in $(seq 1 30); do
+    if curl -fsS "http://127.0.0.1:8089/?rest_route=/" >/dev/null; then break; fi
+    sleep 1
+done
+python3 -I tests/integration/editor-http-test.py
+node tests/integration/editor-conflict-client-test.mjs
+rm "$root/wp-content/mu-plugins/classic-avada-ci-editor-http.php"
+MCP_CI_INTEGRITY_ID="$MCP_CI_HTTP_EDITOR_ID" MCP_CI_INTEGRITY_MODE=cleanup wp --path="$root" eval-file "$integrity"
+unset MCP_CI_HTTP_EDITOR_ID
 MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
 rm "$root/wp-content/mu-plugins/classic-avada-ci-draft-scope.php"
 MCP_DRAFT_MODE=disabled wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php"

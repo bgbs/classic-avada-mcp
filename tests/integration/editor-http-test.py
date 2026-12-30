@@ -1,0 +1,210 @@
+"""Actual HTTP requests to a restricted CI form bridge, not licensed Avada.
+
+Core routes are used for the synthetic post form and autosaves. The test
+adapter invokes core native persistence through the common transaction
+boundary. All data and cookies belong only to this disposable fixture.
+"""
+import copy
+import http.cookiejar
+import json
+import os
+import subprocess
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import (
+    build_opener, HTTPCookieProcessor, HTTPRedirectHandler, Request,
+)
+
+BASE = "http://127.0.0.1:8089"
+AJAX = BASE + "/wp-admin/admin-ajax.php"
+ID = int(os.environ["MCP_CI_HTTP_EDITOR_ID"])
+ROOT = os.environ["RUNNER_TEMP"] + "/avada-wp"
+FIXTURE = os.environ["GITHUB_WORKSPACE"] + "/tests/integration/editor-integrity.php"
+CONFLICT = ("This page has changed since you opened it. Your changes have not "
+            "been saved. Reload the page to review the latest version before continuing.")
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+def client():
+    return build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()), NoRedirect())
+
+def send(opener, url, form=None, payload=None, headers=None):
+    headers = dict(headers or {})
+    data = None
+    if form is not None:
+        data = urlencode(form).encode()
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    if payload is not None:
+        data = json.dumps(payload).encode()
+        headers["Content-Type"] = "application/json"
+    try:
+        res = opener.open(Request(url, data=data, headers=headers), timeout=25)
+    except HTTPError as error:
+        res = error
+    with res:
+        raw = res.read()
+        try:
+            result = json.loads(raw)
+        except (ValueError, UnicodeError):
+            result = None
+        return res.status, result
+
+def login(name, password):
+    c = client()
+    status, _ = send(c, BASE + "/wp-login.php")
+    assert status == 200, ("login page", status)
+    status, _ = send(c, BASE + "/wp-login.php", form={
+        "log": name, "pwd": password, "wp-submit": "Log In",
+        "testcookie": "1", "redirect_to": BASE + "/wp-admin/",
+    })
+    assert status in (302, 303), ("login", status)
+    return c
+
+def cli(mode, parse=False):
+    env = dict(os.environ, MCP_CI_INTEGRITY_ID=str(ID), MCP_CI_INTEGRITY_MODE=mode)
+    result = subprocess.check_output(["wp", "--path=" + ROOT, "eval-file", FIXTURE], env=env)
+    return json.loads(result) if parse else result
+
+def state():
+    return cli("state", True)
+
+admin = login("ci-admin", "ci-local-only-admin")
+editor = login("ci-editor", "ci-local-only-editor")
+for identity in (client(), editor):
+    status, _ = send(identity, AJAX, form={"action": "classic_avada_ci_open"})
+    assert status in (400, 401, 403), ("unexpected editor load access", status)
+
+def opened():
+    status, value = send(admin, AJAX, form={"action": "classic_avada_ci_open"})
+    assert status == 200 and value["status"] == "opened", ("fixture open", status, value)
+    assert value["token"]["page_id"] == ID
+    return value
+
+def heartbeat(session, body=None, omit_token=False):
+    data = {
+        "action": "heartbeat", "_nonce": session["heartbeat_nonce"], "screen_id": "page",
+        "data[classic-avada-ci-nonce]": session["nonce"],
+    }
+    if not omit_token:
+        data["data[classic-avada-ci-token]"] = json.dumps(session["token"])
+    if body is None:
+        data["data[wp-refresh-post-lock][post_id]"] = str(ID)
+    else:
+        data["data[wp_autosave][post_id]"] = str(ID)
+        data["data[wp_autosave][content]"] = body
+    return send(admin, AJAX, form=data)
+
+def form_save(session, body, omit_token=False):
+    form = {"action": "editpost", "post_ID": str(ID), "_wpnonce": session["nonce"],
+            "content": body, "page_template": "100-width.php"}
+    if not omit_token:
+        form["classic_avada_ci_token"] = json.dumps(session["token"])
+    return send(admin, BASE + "/wp-admin/post.php", form=form)
+
+def rest_save(session, body, autosave=False, omit_token=False):
+    headers = {"X-WP-Nonce": session["rest_nonce"], "X-Classic-Avada-CI-Nonce": session["nonce"]}
+    if not omit_token:
+        headers["X-Classic-Avada-CI-Token"] = json.dumps(session["token"])
+    route = "/wp/v2/pages/" + str(ID) + ("/autosaves" if autosave else "")
+    return send(admin, BASE + "/?rest_route=" + route, payload={"content": body}, headers=headers)
+
+def changed(body, label):
+    import re
+    return re.sub(r"(\[fusion_title [^\]]+\])[^[]+(\[/fusion_title\])",
+                  lambda m: m.group(1) + label + m.group(2), body, count=1)
+
+def conflict(call):
+    before = state()
+    status, value = call()
+    assert status == 409 and value["status"] == "conflict", (status, value)
+    assert value["message"] == CONFLICT and value["preserve_local_work"] and value["reload_required"]
+    assert "token" not in value and "content" not in value
+    assert state() == before, "Conflict mutated parent, metadata, revision or version"
+    return value
+
+old = opened()
+original_token = copy.deepcopy(old["token"])
+before = state()
+status, value = heartbeat(old)
+after = state()
+assert status == 200 and value["status"] == "lock_refreshed" and "token" not in value
+assert "new_lock" in value["wp-refresh-post-lock"]
+assert before["post"] == after["post"] and before["revisions"] == after["revisions"]
+assert before["version"] == after["version"] and old["token"] == original_token
+# This is only our disposable fixture. The actual MCP prototype still
+# rejects any editor lock; the synthetic release models the expired/closed
+# editor whose client retains an old form.
+cli("clear_lock")
+cli("http_mcp")
+unsaved = changed(old["content"], "User unsaved HTTP heading")
+unsaved_copy = str(unsaved)
+assert conflict(lambda: heartbeat(old))["reason"] == "editor_version_conflict"
+# Simulate an unwrapped native lock renewal AFTER the MCP edit.
+cli("unguarded_lock")
+for request in (
+    lambda: heartbeat(old),
+    lambda: form_save(old, unsaved),
+    lambda: heartbeat(old, unsaved),
+    lambda: rest_save(old, unsaved),
+    lambda: rest_save(old, unsaved, autosave=True),
+):
+    conflict(request)
+    assert old["token"] == original_token and unsaved == unsaved_copy
+print("Actual Heartbeat, classic form and REST HTTP paths refused stale sessions after native lock renewal.")
+
+fresh = opened()
+for request in (
+    lambda: heartbeat(fresh, omit_token=True),
+    lambda: form_save(fresh, unsaved, omit_token=True),
+    lambda: heartbeat(fresh, unsaved, omit_token=True),
+    lambda: rest_save(fresh, unsaved, omit_token=True),
+    lambda: rest_save(fresh, unsaved, autosave=True, omit_token=True),
+):
+    baseline = state()
+    status, value = request()
+    assert status == 403 and value["status"] == "refused", (status, value)
+    assert state() == baseline
+print("Missing original editor proof refused at every covered HTTP entry.")
+
+# Client keeps unsaved text independently of server conflicts. A fresh
+# open provides current source; the user explicitly reconciles it rather
+# than automatically replaying the old body with a new token.
+assert "MCP latest HTTP heading" in fresh["content"]
+assert "User unsaved HTTP heading" in unsaved_copy
+for label, submit in (
+    ("Reconciled manual heading", form_save),
+    ("Fresh REST update heading", rest_save),
+    ("Fresh classic parent autosave", lambda s, b: heartbeat(s, b)),
+    ("Fresh REST parent autosave", lambda s, b: rest_save(s, b, autosave=True)),
+):
+    session = opened()
+    body = changed(session["content"], label)
+    before = state()
+    status, value = submit(session, body)
+    assert status == 200 and value["status"] == "saved" and value["parent_updated"], (status, value)
+    after = state()
+    assert after["version"] == before["version"] + 1 and after["content"] == body
+    conflict(lambda: form_save(session, unsaved_copy))
+print("Explicitly reconciled fresh classic/REST saves and parent autosaves committed one version each.")
+
+cli("other_lock")
+for submit in (lambda s, b: heartbeat(s, b), lambda s, b: rest_save(s, b, autosave=True)):
+    session = opened()
+    baseline = state()
+    body = changed(session["content"], "Isolated HTTP autosave first")
+    status, value = submit(session, body)
+    assert status == 200 and value["status"] == "revision_only" and not value["parent_updated"], (status, value)
+    revision = value["revision_id"]
+    after = state()
+    assert after["post"] == baseline["post"] and after["meta"] == baseline["meta"]
+    assert after["version"] == baseline["version"] and after["content"] == baseline["content"]
+    status, value = submit(session, changed(session["content"], "Isolated HTTP autosave second"))
+    assert status == 200 and value["status"] == "revision_only" and value["revision_id"] == revision
+    final = state()
+    assert final["post"] == baseline["post"] and final["meta"] == baseline["meta"] and final["version"] == baseline["version"]
+    conflict(lambda: submit(old, unsaved_copy))
+print("Fresh HTTP revision-only autosaves create/update isolated revision without parent or version changes.")
+cli("clear_lock")
+assert unsaved == unsaved_copy

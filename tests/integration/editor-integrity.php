@@ -31,6 +31,30 @@ $raw=static function()use($id){
     $v=$wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name=%s",Edit::VERSION_PREFIX.$id));
     return ['post'=>$p,'meta'=>$m,'revisions'=>$r,'revision_meta'=>$rm,'version'=>$v];
 };
+if($mode==='state'){
+    $s=$raw();
+    echo json_encode(['digest'=>hash('sha256',serialize($s)),'post'=>hash('sha256',serialize($s['post'])),
+        'meta'=>hash('sha256',serialize($s['meta'])),'revisions'=>hash('sha256',serialize([$s['revisions'],$s['revision_meta']])),
+        'version'=>(int)$s['version'],'content'=>$s['post']['post_content']],JSON_THROW_ON_ERROR);
+    return;
+}
+if($mode==='http_mcp'){
+    $r=Edit::apply($preview('MCP latest HTTP heading'));
+    integrity_check($r['status']==='updated','HTTP test MCP edit failed.');
+    echo json_encode($r,JSON_THROW_ON_ERROR);return;
+}
+if($mode==='unguarded_lock'){
+    // Model a native heartbeat renewal that didn't pass our adapter. This
+    // is only fixture bookkeeping, not a live lock bypass.
+    integrity_check(is_array(wp_set_post_lock($id)),'Native lock renewal failed.');
+    echo "Native own-user lock renewed.\n";return;
+}
+if($mode==='other_lock'){
+    $user=get_user_by('login','ci-editor');
+    update_post_meta($id,'_edit_lock',time().':'.$user->ID);
+    integrity_check(wp_check_post_lock($id)===$user->ID,'Other-user fixture lock not active.');
+    echo "Synthetic other-user lock active.\n";return;
+}
 if($mode==='prepare'){
     // Each race has two independently signed operations for the same
     // original state. The expected body/version is never guessed.
