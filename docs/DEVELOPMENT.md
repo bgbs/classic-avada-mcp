@@ -100,3 +100,8 @@ The previous 27 read-only tools remain the default. A 28th ability, classic-avad
 ## Post-alpha.9 native save analysis
 
 The licensed fixture was created with byte-exact source and reopened in Avada Builder. Native save produced a deterministic 398-byte column attribute expansion in the draft and revision. The source analysis identified a nondefault blend override and Page Options/template storage changes. The new pure NativeSaveComparison diagnostic uses the lossless parser, exact gap bytes and conservative attribute classifications, plus optional raw metadata and revision comparison. It is not registered as an MCP tool and is not used in the creation gate. It reports uncertainty rather than normalizing either body. Synthetic regression fixtures reproduce the 24-attribute delta without distributing licensed code or private page content. See [NATIVE-SAVE-COMPARISON.md](NATIVE-SAVE-COMPARISON.md).
+
+
+## First existing-draft edit experiment
+
+The [licensed native-save comparator](testing/STAGING-NATIVE-SAVE-COMPARISON.md) passed; its requires_review result is correct, not a save failure. The new repository-only experiment in tests/integration is a deliberately separate implementation path for disposable WordPress CI. It uses the existing structural editor and signed receipts, a complete bounded raw-state fingerprint, native WP update/revision hooks and transaction-based rollback checks. No new MCP tool is registered or distributed. See [EXISTING-DRAFT-EDIT.md](EXISTING-DRAFT-EDIT.md). The timing-sensitive staging grant test uses margins outside expiry/backup boundaries without changing runtime policy.

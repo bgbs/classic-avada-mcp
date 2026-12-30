@@ -19,9 +19,10 @@ $grant=[
     'expires_at'=>$proof['receipt']['expires_at'],'backup_at'=>time()-60,
 ];
 switch($mode){
-    case 'expired':$grant['expires_at']=time()-1;break;
-    case 'too_long':$grant['expires_at']=time()+901;break;
-    case 'stale_backup':$grant['backup_at']=time()-86401;break;
+    case 'expired':$grant['expires_at']=time()-60;break;
+    // Use margins well outside the boundaries: registration can cross a second.
+    case 'too_long':$grant['expires_at']=time()+1800;break;
+    case 'stale_backup':$grant['backup_at']=time()-90000;break;
     case 'future_backup':$grant['backup_at']=time()+60;break;
     case 'wrong_site':$grant['blog_id']=2;break;
     case 'wrong_user':$grant['user_id']=999;break;

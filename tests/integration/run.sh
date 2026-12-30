@@ -57,6 +57,31 @@ print("Concurrent local draft attempts acquired exactly one durable reservation.
 PY
 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-storage-verify.php"
 MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
+# Repository-only existing draft update experiment. It never registers an
+# MCP ability and is excluded from the distributable plugin.
+edit_fixture="$GITHUB_WORKSPACE/tests/integration/existing-draft-edit.php"
+export MCP_CI_EDIT_ID="$(MCP_CI_EDIT_MODE=setup wp --path="$root" eval-file "$edit_fixture")"
+MCP_CI_EDIT_MODE=checks wp --path="$root" eval-file "$edit_fixture"
+umask 077
+export MCP_CI_EDIT_PROOF="$RUNNER_TEMP/ci-existing-edit-proof.json"
+MCP_CI_EDIT_MODE=race_preview wp --path="$root" eval-file "$edit_fixture" > "$MCP_CI_EDIT_PROOF"
+MCP_CI_EDIT_MODE=race_apply wp --path="$root" eval-file "$edit_fixture" > "$RUNNER_TEMP/edit-race-a.json" &
+edit_a=$!
+MCP_CI_EDIT_MODE=race_apply wp --path="$root" eval-file "$edit_fixture" > "$RUNNER_TEMP/edit-race-b.json" &
+edit_b=$!
+wait "$edit_a"
+wait "$edit_b"
+python3 -I - "$RUNNER_TEMP/edit-race-a.json" "$RUNNER_TEMP/edit-race-b.json" <<'PY'
+import json, sys
+results = [json.load(open(p)) for p in sys.argv[1:]]
+assert sorted(r["status"] for r in results) == ["refused", "updated"], results
+assert next(r for r in results if r["status"] == "refused")["reason"] == "stale_snapshot", results
+print("Two concurrent existing-draft update attempts: one verified update, one stale snapshot refusal.")
+PY
+MCP_CI_EDIT_MODE=race_verify wp --path="$root" eval-file "$edit_fixture"
+rm "$MCP_CI_EDIT_PROOF" "$RUNNER_TEMP/edit-race-a.json" "$RUNNER_TEMP/edit-race-b.json"
+unset MCP_CI_EDIT_ID MCP_CI_EDIT_PROOF
+MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
 rm "$root/wp-content/mu-plugins/classic-avada-ci-draft-scope.php"
 MCP_DRAFT_MODE=disabled wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php"
 

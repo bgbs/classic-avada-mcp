@@ -91,3 +91,6 @@ Public CI uses synthetic fixtures; licensed runtime tests use a private test env
 ## Current development checkpoint
 
 The development branch implements read-only native MCP transport, lossless tokenization, constrained schema discovery, global design and Page Options previews, guarded element attributes and simple structural/rich-text previews, specialized object discovery, signed receipts and revalidation. The pending release gates remain licensed Avada runtime validation, broader native field/element coverage, specialized builder settings and assignments, and actual race-safe persistence with backup/rollback and native cache hooks. No production write support is enabled.
+
+
+The first licensed draft creation, native reopen/save and read-only comparison have now passed their scoped checks. The existing-draft editing experiment starts with one in-place Title/Text replacement in disposable WordPress CI, not unrestricted page rewriting. See [EXISTING-DRAFT-EDIT.md](EXISTING-DRAFT-EDIT.md). Published pages, shared elements, site-wide configuration and hosted existing-page writes remain out of scope.
