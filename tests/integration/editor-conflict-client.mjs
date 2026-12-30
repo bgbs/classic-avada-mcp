@@ -20,17 +20,15 @@ export class ConflictWork {
     return { token: clone(this.active.token), form: clone(this.work) };
   }
   heartbeat(response) {
-    if (response.status === "conflict") this.conflicted = true;
+    if (response.status !== "lock_refreshed") this.conflicted = true;
     // Never copy a token, snapshot or generation out of heartbeat.
   }
   saveResult(response) {
-    if (response.status === "conflict") this.conflicted = true;
-    // Require a fresh verified load after any successful parent save;
-    // no automatic replay or in-place token refresh.
-    else if (response.status === "saved") {
-      this.conflicted = true;
-      this.work = null;
-    }
+    // Any failed/ambiguous parent outcome freezes submission and preserves
+    // the original local work. Only a verified isolated autosave can keep
+    // the same parent token. A parent save requires a fresh load.
+    if (response.status !== "revision_only") this.conflicted = true;
+    if (response.status === "saved") this.work = null;
   }
   exportWork() {
     return JSON.stringify(this.work);

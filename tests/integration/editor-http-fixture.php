@@ -112,6 +112,9 @@ add_filter('rest_dispatch_request',static function($result,$request,$route,$hand
     if($inside||$result!==null||!in_array($request->get_method(),['POST','PUT','PATCH','DELETE'],true)){return $result;}
     $id=CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE;
     $base='/wp/v2/pages/'.$id;
+    // Core passes its registered route pattern as $route, not the resolved
+    // request path. Compare the actual scoped request path.
+    $route=$request->get_route();
     if(!in_array($route,[$base,$base.'/autosaves'],true)){return $result;}
     if(!in_array($request->get_method(),['POST','PUT','PATCH'],true)||!ci_editor_http_authorized()){
         return new WP_REST_Response(['status'=>'refused'],403);
