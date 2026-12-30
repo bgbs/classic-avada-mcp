@@ -201,7 +201,7 @@ final class LocalDraftEditExperiment {
                 if(!$update||wp_unslash($data['post_content']??'')!==$p['source']){
                     throw new RuntimeException('native_preinsert_content_changed');
                 }
-                foreach(['post_type','post_status','post_author','post_parent','post_password','post_title','post_excerpt','post_name'] as $name){
+                foreach(['post_type','post_status','post_author','post_parent','post_password','post_title','post_excerpt','post_name','post_date','post_date_gmt'] as $name){
                     if((string)wp_unslash((string)($data[$name]??''))!==(string)$before['post'][$name]){
                         throw new RuntimeException('native_preinsert_identity_changed');
                     }
@@ -211,7 +211,7 @@ final class LocalDraftEditExperiment {
             add_filter('wp_insert_post_data',$guard,PHP_INT_MAX,4);
             $attempted=true;
             try{
-                $updated=wp_update_post(wp_slash(['ID'=>$id,'post_content'=>$p['source']]),true);
+                $updated=wp_update_post(wp_slash(['ID'=>$id,'post_content'=>$p['source'],'edit_date'=>true]),true);
             }finally{remove_filter('wp_insert_post_data',$guard,PHP_INT_MAX);}
             if(is_wp_error($updated)||(int)$updated!==$id||!$guard_seen){throw new RuntimeException('native_update_failed');}
             $after=self::capture($id,true);

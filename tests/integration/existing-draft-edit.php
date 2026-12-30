@@ -5,6 +5,13 @@ use AvadaMcp\Tests\LocalDraftEditExperiment as Edit;
 require __DIR__.'/LocalDraftEditExperiment.php';
 function edit_check($ok,$msg){if(!$ok){throw new RuntimeException($msg);}}
 wp_set_current_user(get_user_by('login','ci-admin')->ID);
+// Synthetic template declaration only for this disposable fixture. WordPress
+// validates a persisted page template during native update; the actual Avada
+// template file is intentionally absent from public CI.
+add_filter('theme_page_templates',static function(array $templates):array{
+    $templates['100-width.php']='Synthetic full-width fixture';
+    return $templates;
+});
 edit_check(DraftWriteGate::mode()==='explicit_local_only'&&DraftWriteGate::authorized()&&!wp_using_ext_object_cache(),'Disposable fixture scope missing.');
 $mode=getenv('MCP_CI_EDIT_MODE')?:'setup';
 if($mode==='setup'){
@@ -73,7 +80,8 @@ update_post_meta($id,'_fusion',['layout'=>'wide','unrelated_fixture'=>'preserve'
 $proof=Edit::preview($id,$heading('Updated fixture heading'));
 // An ordinary native update intervenes before the signed experiment.
 $other=str_replace('Original fixture heading','Native intervening heading',$original);
-edit_check(wp_update_post(wp_slash(['ID'=>$id,'post_content'=>$other]),true)===$id,'Native intervening update failed.');
+$native=wp_update_post(wp_slash(['ID'=>$id,'post_content'=>$other,'edit_date'=>true]),true);
+edit_check($native===$id,'Native intervening update failed: '.(is_wp_error($native)?$native->get_error_code():'unexpected_result'));
 edit_check(Edit::apply($proof)['reason']==='stale_snapshot'&&get_post($id)->post_content===$other,'Stale update overwrote native change.');
 $undo=Edit::preview($id,$heading('Original fixture heading'));
 edit_check(Edit::apply($undo)['status']==='updated'&&get_post($id)->post_content===$original,'Native update round trip failed.');
