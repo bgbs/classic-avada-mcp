@@ -10,6 +10,7 @@ export class ConflictWork {
     this.work = null;
     this.conflicted = false;
     this.latest = null;
+    this.submitted = null;
   }
   setWork(form) {
     if (this.conflicted) throw Error("Reconcile before changing the submitted form");
@@ -17,7 +18,8 @@ export class ConflictWork {
   }
   request() {
     if (this.conflicted || this.work === null) throw Error("No authorized local submission");
-    return { token: clone(this.active.token), form: clone(this.work) };
+    this.submitted = clone(this.work);
+    return { token: clone(this.active.token), form: clone(this.submitted) };
   }
   heartbeat(response) {
     if (response.status !== "lock_refreshed") this.conflicted = true;
@@ -28,7 +30,10 @@ export class ConflictWork {
     // the original local work. Only a verified isolated autosave can keep
     // the same parent token. A parent save requires a fresh load.
     if (response.status !== "revision_only") this.conflicted = true;
-    if (response.status === "saved") this.work = null;
+    // Do not discard edits entered while the request was in flight.
+    if (response.status === "saved" && this.submitted !== null &&
+        JSON.stringify(this.work) === JSON.stringify(this.submitted)) this.work = null;
+    this.submitted = null;
   }
   exportWork() {
     return JSON.stringify(this.work);

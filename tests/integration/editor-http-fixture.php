@@ -59,10 +59,10 @@ add_action('wp_ajax_classic_avada_ci_open',static function(){
     if(!ci_editor_http_authorized()){ci_editor_http_send(['status'=>'refused']);}
     try{
         $id=CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE;
-        $token=Edit::editor_open($id);$post=get_post($id);
-        // No claim of real form rendering here; use the known fixture body.
-        ci_editor_http_send(['status'=>'opened','token'=>$token,'content'=>$post->post_content,
-            'template'=>get_post_meta($id,'_wp_page_template',true),
+        $loaded=Edit::editor_load($id);
+        // Body, template and signed baseline come from the same capture.
+        // No claim of real form rendering here.
+        ci_editor_http_send(['status'=>'opened']+$loaded+[
             'nonce'=>wp_create_nonce('update-post_'.$id),
             'heartbeat_nonce'=>wp_create_nonce('heartbeat-nonce'),
             'rest_nonce'=>wp_create_nonce('wp_rest')]);

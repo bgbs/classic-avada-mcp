@@ -334,18 +334,28 @@ final class LocalDraftEditExperiment {
     /** Models a native editor load in the disposable test harness. No real
      * browser form integration, token injection, or native lock modification. */
     public static function editor_open(int $id):array {
-        return self::with_generation(static fn()=>self::editor_open_guarded($id));
+        return self::editor_load($id)['token'];
     }
 
-    private static function editor_open_guarded(int $id):array {
+    /** Read the body and selected form field from the SAME raw snapshot
+     * that produced the token. A separate cached post read could bind stale
+     * form content to a newer token. No live editor screen is opened. */
+    public static function editor_load(int $id):array {
+        return self::with_generation(static fn()=>self::editor_load_guarded($id));
+    }
+
+    private static function editor_load_guarded(int $id):array {
         self::scope($id);
         $a=self::capture($id,false,true);
         $b=self::capture($id,false,true);
         if($a!==$b){throw new RuntimeException('editor_open_state_changed');}
         $snapshot=self::editor_fingerprint($a);$version=(int)$a['version']['option_value'];
         $generation=$a['generation'];
-        return ['page_id'=>$id,'snapshot'=>$snapshot,'version'=>$version,'generation'=>$generation,
-            'receipt'=>ChangeReceipt::issue(self::EDITOR_KIND,$id,$snapshot,$snapshot,[$version,$generation])];
+        $template='default';
+        foreach($a['meta'] as $row){if($row['meta_key']==='_wp_page_template'){$template=$row['meta_value'];}}
+        return ['token'=>['page_id'=>$id,'snapshot'=>$snapshot,'version'=>$version,'generation'=>$generation,
+            'receipt'=>ChangeReceipt::issue(self::EDITOR_KIND,$id,$snapshot,$snapshot,[$version,$generation])],
+            'content'=>$a['post']['post_content'],'template'=>$template];
     }
 
     /** Test-only entry boundary wrapping the WHOLE native operation,

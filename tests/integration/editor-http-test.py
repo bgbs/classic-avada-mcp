@@ -80,6 +80,7 @@ def opened():
     status, value = send(admin, AJAX, form={"action": "classic_avada_ci_open"})
     assert status == 200 and value["status"] == "opened", ("fixture open", status, value)
     assert value["token"]["page_id"] == ID
+    assert value["content"] == state()["content"] and value["token"]["version"] == state()["version"]
     return value
 
 def heartbeat(session, body=None, omit_token=False):
@@ -208,3 +209,25 @@ for submit in (lambda s, b: heartbeat(s, b), lambda s, b: rest_save(s, b, autosa
 print("Fresh HTTP revision-only autosaves create/update isolated revision without parent or version changes.")
 cli("clear_lock")
 assert unsaved == unsaved_copy
+
+# Simulate recovery generation rotation while the authenticated browser
+# still holds an otherwise matching original snapshot and version.
+before_restore = opened()
+baseline = state()
+subprocess.check_call(["python3", "-I",
+    os.environ["GITHUB_WORKSPACE"] + "/tests/integration/editor-generation.py",
+    "rotate", os.environ["MCP_CI_GENERATION_FILE"]])
+assert state() == baseline
+for request in (
+    lambda: heartbeat(before_restore),
+    lambda: form_save(before_restore, unsaved_copy),
+    lambda: heartbeat(before_restore, unsaved_copy),
+    lambda: rest_save(before_restore, unsaved_copy),
+    lambda: rest_save(before_restore, unsaved_copy, autosave=True),
+):
+    assert conflict(request)["reason"] == "editor_generation_conflict"
+new_generation = opened()
+assert new_generation["token"]["version"] == before_restore["token"]["version"]
+assert new_generation["token"]["generation"] != before_restore["token"]["generation"]
+assert new_generation["content"] == before_restore["content"]
+print("HTTP browser-session proofs invalidated across external generation rotation with unchanged database.")
