@@ -2,7 +2,7 @@
 
 ## Status
 
-Candidate implementation; no live grant or hosted write is authorized by this document. The production endpoint stays closed. Default tool inventory is 27 read-only abilities. A separate staging scope may expose the existing 28th create-draft-page ability only after an authorized operator explicitly configures a time-limited grant. The local scope is unchanged and requires a loopback local environment. Defining both scopes closes the writer.
+The first licensed fixture completed creation and the grant was removed. No further live grant or hosted write is authorized by this document. The production endpoint stays closed. Default tool inventory is 27 read-only abilities. A separate staging scope may expose the existing 28th create-draft-page ability only after an authorized operator explicitly configures a time-limited grant. The local scope is unchanged and requires a loopback local environment. Defining both scopes closes the writer.
 
 ## Preconditions
 
@@ -23,3 +23,8 @@ The existing access audit, native editor comparison and limited-account denial r
 ## Limitations
 
 The grant is an intentionally narrow first-fixture candidate, not general page editing or production readiness. No general rollback/delete, publication, existing page edit, arbitrary metadata, or settings write is exposed. The backup freshness check cannot prove restorability. Preinsert and post-save verification cannot guarantee that arbitrary third-party hooks never perform other mutations, and a crash may leave residual state. Do not attempt automatically again. Tests use synthetic Avada definitions and an invented .invalid staging origin in disposable WordPress; they cannot validate real licensed native save/renderer behavior. The original 7.17.2 target is not certified.
+
+
+## Native editor comparison after the first fixture
+
+See [the native save analysis](testing/STAGING-NATIVE-SAVE-ANALYSIS.md) and [offline comparison diagnostic](NATIVE-SAVE-COMPARISON.md). Preserve exact-byte verification at creation; compare native save/revision bodies separately, with explicit metadata differences. The first fixture has unchanged content and hierarchy but a nondefault blend override and new page template/option storage. Neither a visually correct preview nor the diagnostic authorizes further saving. The previous grant is consumed and closed; do not reopen it or recreate the fixture simply to rerun analysis.

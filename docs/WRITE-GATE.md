@@ -1,6 +1,6 @@
 # First native persistence milestone — draft pages
 
-Status: local writer implemented and an exact-plan staging grant path under development. Default and current hosted staging remain read-only. No live grant has been issued. Separate owner approval and a fresh complete recovery point are required before a licensed fixture save.
+Status: the single licensed alpha.9 draft creation passed exact creation-time storage verification. The grant was removed and hosted staging is read-only. Native save changed column serialization and page metadata; the differences are explained but styling/layout caveats remain. No existing-page writer is authorized.
 
 The alpha.5 licensed report proved that native discovery and positive previews work. It did not prove that all native mapping callbacks are storage-side-effect free, or that native save hooks, editor reopening and rollback work. Matching MCP snapshots are not a database-wide audit.
 
@@ -54,3 +54,10 @@ The local test creates a new page via the ordinary WordPress save pipeline, veri
 ## Alpha.9: first licensed fixture candidate
 
 See [STAGING-DRAFT-GRANT.md](STAGING-DRAFT-GRANT.md). The candidate adds a separate server-side exact-proof grant, not a general hosted-write toggle. The first attempt requires separate owner consent, actual staging environment identification, matching HTTPS home/siteurl (including raw stored options), the reviewed Avada/Builder/Core versions, one designated administrator, the native role-manager checks, a complete recovery point no older than 24 hours, and the exact signed preview proof before expiry. The 24-hour maximum is a conservative project policy; the runtime validates the operator-attested timestamp, not the provider backup itself. Never fake environment identity, create a grant without approval, publish, edit existing pages, or restore merely to test. Actual licensed save and reopen, rendered output, native cache/role behavior, and recovery remain to be tested.
+
+
+## Licensed native-save checkpoint and diagnostic
+
+The [licensed alpha.9 test](testing/STAGING-ALPHA9.md) and [native save analysis](testing/STAGING-NATIVE-SAVE-ANALYSIS.md) supersede the earlier pending creation and inspection steps. The approved 843-byte body was stored exactly at creation; its native-save draft and revision both contain 1,241 bytes and are identical. All 398 added bytes come from 24 column attributes. The observed hierarchy, HTML/text and widths are unchanged. The added nondefault blend override and explicit Page Options/template values must not be treated as harmless normalization or proof of identical rendered design. The installed Builder PHP file discrepancy also remains unclassified as to origin.
+
+A separate [offline native save comparison](NATIVE-SAVE-COMPARISON.md) detects these differences without altering either source or metadata. It does not weaken byte verification at creation, replace receipt/hash concurrency checks or authorize writes. Use private, independently verified stored snapshots and preserve the fixture and revision. Validate the diagnostic against the existing saved evidence before implementing existing-page persistence. For later write tests require current recovery evidence and separate approval. A safe existing-page writer still needs stale-source and simultaneous-editor protection, revision/rollback and cache behavior tests. Exact Avada 7.17.2 and actual restore usability remain unverified.
