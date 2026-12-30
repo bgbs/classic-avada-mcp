@@ -143,6 +143,7 @@ for i in $(seq 1 30); do
 done
 python3 -I tests/integration/editor-http-test.py
 node tests/integration/editor-conflict-client-test.mjs
+node tests/integration/editor-transition-client-test.mjs
 rm "$root/wp-content/mu-plugins/classic-avada-ci-editor-http.php"
 MCP_CI_INTEGRITY_ID="$MCP_CI_HTTP_EDITOR_ID" MCP_CI_INTEGRITY_MODE=cleanup wp --path="$root" eval-file "$integrity"
 unset MCP_CI_HTTP_EDITOR_ID

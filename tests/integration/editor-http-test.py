@@ -231,3 +231,107 @@ assert new_generation["token"]["version"] == before_restore["token"]["version"]
 assert new_generation["token"]["generation"] != before_restore["token"]["generation"]
 assert new_generation["content"] == before_restore["content"]
 print("HTTP browser-session proofs invalidated across external generation rotation with unchanged database.")
+
+
+# Synthetic vendor-shaped transitions and Live Builder saves. The actual
+# licensed handlers are not installed or invoked. All test work is retained
+# client-side until a fully verified success, not merely HTTP completion.
+import hashlib
+
+def compound(session, body, transition=True, fault="", omit_token=False,
+             layout="boxed", template="default", request_id="compound-fixture"):
+    data = {
+        "action": "classic_avada_ci_transition" if transition else "fusion_app_save_post_content",
+        "post_id": str(ID), "fusion_load_nonce": session["fusion_nonce"],
+        "_wpnonce": session["nonce"], "post_content": body, "request_id": request_id,
+    }
+    if not omit_token:
+        data["classic_avada_ci_token"] = json.dumps(session["token"])
+    if not transition:
+        data["layout"] = layout
+        data["page_template"] = template
+    if fault:
+        data["ci_fault"] = fault
+    return send(admin, AJAX, form=data)
+
+def direct_template(session):
+    return send(admin, AJAX, form={
+        "action": "update_page_template_post_meta", "post_id": str(ID),
+        "fusion_load_nonce": session["fusion_nonce"], "_wpnonce": session["nonce"],
+        "classic_avada_ci_token": json.dumps(session["token"]),
+    })
+
+def no_mutation(call, expected_status, expected_result):
+    baseline = state()
+    status, value = call()
+    assert status == expected_status and value["status"] == expected_result, (status, value)
+    assert "navigation_allowed" not in value and "token" not in value and "content" not in value
+    assert state() == baseline
+    return value
+
+session = opened()
+# Explicitly change template through the current native form first, so the
+# upcoming transition has a real metadata change to verify and roll back.
+body = changed(session["content"], "Transition baseline heading")
+status, value = send(admin, BASE + "/wp-admin/post.php", form={
+    "action": "editpost", "post_ID": str(ID), "_wpnonce": session["nonce"],
+    "content": body, "page_template": "default",
+    "classic_avada_ci_token": json.dumps(session["token"]),
+})
+assert status == 200 and value["status"] == "saved", (status, value)
+old = opened()
+assert old["template"] == "default"
+cli("clear_lock")
+cli("http_mcp")
+unsaved_transition = changed(old["content"], "Preserved unsaved transition")
+for transition in (True, False):
+    conflict(lambda: compound(old, unsaved_transition, transition=transition))
+    no_mutation(lambda: direct_template(old), 403, "refused")
+# Preview autosave rejection cannot authorize the subsequent independent
+# vendor-shaped template request.
+conflict(lambda: heartbeat(old, unsaved_transition))
+no_mutation(lambda: direct_template(old), 403, "refused")
+fresh = opened()
+no_mutation(lambda: direct_template(fresh), 403, "refused")
+for transition in (True, False):
+    no_mutation(lambda: compound(fresh, unsaved_transition, transition=transition, omit_token=True), 403, "refused")
+cli("other_lock")
+session = opened()
+assert conflict(lambda: compound(session, unsaved_transition))["reason"] == "editor_lock_conflict"
+cli("clear_lock")
+print("Stale preview/transition/Live Builder saves and independent template requests refused before persistence.")
+
+for transition in (True, False):
+    fresh = opened()
+    label = "Transition" if transition else "Live save"
+    body = changed(fresh["content"], label + " failure fixture")
+    for fault in ("after_content", "after_metadata", "metadata_mismatch"):
+        result = no_mutation(lambda: compound(fresh, body, transition=transition, fault=fault), 500, "rolled_back")
+        assert result["reason"] in ("synthetic_compound_failure", "compound_metadata_mismatch"), result
+        assert "navigation_allowed" not in result
+print("Both compound paths rolled back verified parent, metadata, revisions and version after partial failures.")
+
+fresh = opened()
+body = changed(fresh["content"], "Reconciled full-width transition")
+baseline = state()
+status, value = compound(fresh, body, request_id="transition-success")
+assert status == 200 and value["status"] == "saved" and value["parent_updated"], (status, value)
+assert value["compound_verified"] and value["navigation_allowed"] and value["request_id"] == "transition-success"
+assert value["source_hash"] == hashlib.sha256(body.encode()).hexdigest()
+after = state()
+assert after["version"] == baseline["version"] + 1 and after["content"] == body
+assert opened()["template"] == "100-width.php"
+conflict(lambda: compound(fresh, body))
+no_mutation(lambda: direct_template(fresh), 403, "refused")
+
+fresh = opened()
+body = changed(fresh["content"], "Reconciled Live Builder save")
+baseline = state()
+status, value = compound(fresh, body, transition=False, layout="boxed", template="default")
+assert status == 200 and value["status"] == "saved" and value["compound_verified"], (status, value)
+assert "navigation_allowed" not in value
+after = state()
+assert after["version"] == baseline["version"] + 1 and after["content"] == body and after["meta"] != baseline["meta"]
+assert opened()["template"] == "default"
+conflict(lambda: compound(fresh, body, transition=False))
+print("Fresh compound transition and Live Builder-shaped save verified content/template/Page Options and exactly one parent version per save.")

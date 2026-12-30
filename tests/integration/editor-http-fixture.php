@@ -65,7 +65,8 @@ add_action('wp_ajax_classic_avada_ci_open',static function(){
         ci_editor_http_send(['status'=>'opened']+$loaded+[
             'nonce'=>wp_create_nonce('update-post_'.$id),
             'heartbeat_nonce'=>wp_create_nonce('heartbeat-nonce'),
-            'rest_nonce'=>wp_create_nonce('wp_rest')]);
+            'rest_nonce'=>wp_create_nonce('wp_rest'),
+            'fusion_nonce'=>wp_create_nonce('fusion_load_nonce')]);
     }catch(Throwable $e){ci_editor_http_send(['status'=>'refused','reason'=>'editor_open_failed']);}
 });
 
@@ -103,6 +104,52 @@ add_action('wp_ajax_heartbeat',static function(){
         ci_editor_http_submit($data['classic-avada-ci-token']??null,'classic_autosave',$auto['content']??null,$nonce);
     ci_editor_http_send($result);
 },0);
+
+// The licensed action names are used here solely as synthetic fixtures.
+// The vendor callbacks are absent. The independent template action is
+// refused even with a fresh token/nonce; no separate mutation may follow
+// an unverified autosave.
+add_action('wp_ajax_update_page_template_post_meta',static function(){
+    ci_editor_http_send(['status'=>'refused','reason'=>'compound_transition_required']);
+},0);
+
+$compound_entry=static function(string $mode){
+    $form=wp_unslash($_POST);
+    $keys=['action','post_id','fusion_load_nonce','classic_avada_ci_token','_wpnonce','post_content','request_id'];
+    if($mode==='live_save'){$keys[]='layout';$keys[]='page_template';}
+    // Explicit failure injection exists only in this isolated CI adapter.
+    $keys[]='ci_fault';
+    if(!ci_editor_http_authorized()||(int)($form['post_id']??0)!==CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE||
+        array_diff(array_keys($form),$keys)!==[]||
+        !is_string($form['fusion_load_nonce']??null)||!wp_verify_nonce($form['fusion_load_nonce'],'fusion_load_nonce')||
+        !is_string($form['post_content']??null)||!is_string($form['_wpnonce']??null)||
+        !is_string($form['request_id']??null)||!preg_match('/^[a-zA-Z0-9_-]{1,64}$/D',$form['request_id'])){
+        ci_editor_http_send(['status'=>'refused','reason'=>'invalid_compound_submission']);
+    }
+    $fault=$form['ci_fault']??'';
+    if(!in_array($fault,['','after_content','after_metadata','metadata_mismatch'],true)){
+        ci_editor_http_send(['status'=>'refused','reason'=>'unknown_fixture_fault']);
+    }
+    if($fault!==''){
+        add_action('classic_avada_ci_compound_step',static function($step,$id,$actual_mode)use($fault,$mode){
+            if($actual_mode!==$mode||$id!==CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE){return;}
+            if($fault===$step){throw new RuntimeException('synthetic_compound_failure');}
+            if($fault==='metadata_mismatch'&&$step==='after_metadata'){
+                update_post_meta($id,'_wp_page_template','unexpected-fixture-template');
+            }
+        },99,3);
+    }
+    $template=$mode==='live_save'?($form['page_template']??null):'100-width.php';
+    $layout=$mode==='live_save'?($form['layout']??null):null;
+    if(!is_string($template)||($mode==='live_save'&&!is_string($layout))){
+        ci_editor_http_send(['status'=>'refused','reason'=>'invalid_compound_metadata']);
+    }
+    $out=Edit::editor_submit(ci_editor_http_token($form['classic_avada_ci_token']??null),$mode,
+        $form['post_content'],$form['_wpnonce'],$template,$layout);
+    ci_editor_http_send($out+['request_id'=>$form['request_id']]);
+};
+add_action('wp_ajax_classic_avada_ci_transition',static function()use($compound_entry){$compound_entry('live_transition');},0);
+add_action('wp_ajax_fusion_app_save_post_content',static function()use($compound_entry){$compound_entry('live_save');},0);
 
 // Run only after core route authentication, argument validation and
 // permission_callback. The scoped native controller invocation uses

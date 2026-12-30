@@ -78,3 +78,8 @@ Acceptance now requires a monotonically increasing version in addition to the pa
 ## Editor-session integrity checkpoint (repository only)
 
 The next gate adds an external recovery generation and a version-checked native lock refresh, and tests mixed native/MCP save ordering. Keep the existing-page writer excluded from the packaged plugin. A lock timestamp is not an editing snapshot or permission to overwrite; refreshing a heartbeat must not refresh the signed baseline. Preserve unsaved work on conflict and require explicit reload/reconciliation. Production recovery must coordinate generation rotation outside all restored data; rotating in the synthetic test is not evidence of successful provider restoration. Actual route and browser integration and licensed save/cache behavior still require verification and separate consent.
+
+
+## Compound editor transitions
+
+The [native save-route inventory](AVADA-SAVE-ROUTES.md) records the reviewed vendor paths and the distinct metadata and navigation risks. Test-only compound transitions and Live Builder-shaped saves exercise rollback and explicit acknowledgment without distributing a writer or changing licensed sources. Actual browser, native callback inventory, UI reconciliation, Preview/combined Heartbeat coverage, external effects and licensed tests remain release gates.

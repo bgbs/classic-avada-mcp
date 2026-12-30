@@ -381,17 +381,19 @@ final class LocalDraftEditExperiment {
             'reload_required'=>true,'preserve_local_work'=>true];
     }
 
-    public static function editor_submit(array $token,string $mode,string $content,string $nonce,string $template='100-width.php'):array {
-        try{return self::with_generation(static fn()=>self::editor_submit_guarded($token,$mode,$content,$nonce,$template));}
+    public static function editor_submit(array $token,string $mode,string $content,string $nonce,string $template='100-width.php',?string $layout=null):array {
+        try{return self::with_generation(static fn()=>self::editor_submit_guarded($token,$mode,$content,$nonce,$template,$layout));}
         catch(\Throwable $e){return ['status'=>'refused','reason'=>'external_generation_unavailable'];}
     }
 
-    private static function editor_submit_guarded(array $token,string $mode,string $content,string $nonce,string $template):array {
+    private static function editor_submit_guarded(array $token,string $mode,string $content,string $nonce,string $template,?string $layout):array {
         $id=$token['page_id']??null;$started=false;$before=null;$attempted=false;$rollback_verified=false;
         try{
-            if(!is_int($id)||!in_array($mode,['manual','classic_autosave','rest_autosave','rest_update'],true)||
+            if(!is_int($id)||!in_array($mode,['manual','classic_autosave','rest_autosave','rest_update','live_transition','live_save'],true)||
                 strlen($content)>131072||preg_match('//u',$content)!==1||
-                !in_array($template,['100-width.php','default'],true)){
+                !in_array($template,['100-width.php','default'],true)||
+                ($mode==='live_transition'&&$template!=='100-width.php')||
+                ($mode==='live_save'?!in_array($layout,['wide','boxed'],true):$layout!==null)){
                 throw new RuntimeException('invalid_editor_submission');
             }
             self::scope($id);
@@ -423,11 +425,19 @@ final class LocalDraftEditExperiment {
                 'comment_status'=>$row['comment_status'],'ping_status'=>$row['ping_status'],
                 '_wpnonce'=>$nonce];
             if($mode==='manual'){$form['page_template']=$template;}
+            $compound=in_array($mode,['live_transition','live_save'],true);
+            $expected_meta=$compound?self::compound_metadata($before,$mode,$template,$layout):null;
             $attempted=true;
             if($mode==='manual'){
                 $native=edit_post(wp_slash($form));
-            }elseif($mode==='classic_autosave'){
+            }elseif($mode==='classic_autosave'||$mode==='live_transition'){
+                // Transition requires a parent save, not a revision-only
+                // autosave. The other-user lock was refused above.
                 $native=wp_autosave($form);
+            }elseif($mode==='live_save'){
+                // Synthetic Live Builder-shaped update. No vendor handler
+                // or arbitrary post_details/meta_values/global options.
+                $native=wp_update_post(wp_slash(['ID'=>$id,'post_content'=>$content,'edit_date'=>true]),true);
             }else{
                 // Real core REST route dispatch inside the authenticated CLI
                 // process. This tests controller behavior, not HTTP auth or
@@ -446,7 +456,27 @@ final class LocalDraftEditExperiment {
                 $native=$response->get_data()['id']??null;
             }
             if(is_wp_error($native)||!is_int($native)||$native<1){throw new RuntimeException('native_editor_operation_failed');}
+            if($compound){
+                if($native!==$id){throw new RuntimeException('compound_parent_save_required');}
+                // Verify the entire parent and unchanged scoped metadata
+                // after the content step BEFORE the template/options step.
+                $middle=self::capture($id,true,true);
+                if($middle['post']['post_content']!==$content){throw new RuntimeException('compound_content_mismatch');}
+                self::verify_native_parent($before,$middle);
+                self::verify_compound_metadata($middle,self::compound_current_metadata($before));
+                do_action('classic_avada_ci_compound_step','after_content',$id,$mode);
+                // Fixture policy: 100-width.php on transition. The native
+                // installation's option-derived template still needs review.
+                update_post_meta($id,'_wp_page_template',$template);
+                if($mode==='live_save'){
+                    // Only the explicitly reviewed synthetic layout field
+                    // may change; preserve the other stored fixture value.
+                    update_post_meta($id,'_fusion',wp_slash(['layout'=>$layout,'unrelated_fixture'=>'preserve']));
+                }
+                do_action('classic_avada_ci_compound_step','after_metadata',$id,$mode);
+            }
             $after=self::capture($id,true,true);
+            if($compound){self::verify_compound_metadata($after,$expected_meta);}
             if($revision_only){
                 self::verify_isolated_autosave($before,$after,$id,$native,$content);
             }else{
@@ -461,8 +491,14 @@ final class LocalDraftEditExperiment {
             self::query('COMMIT');$started=false;
             clean_post_cache($id);
             if(self::capture($id,false,true)!==$after){return ['status'=>'needs_review','reason'=>'editor_post_commit_mismatch'];}
-            return ['status'=>$revision_only?'revision_only':'saved','version'=>(int)$after['version']['option_value'],
+            $result=['status'=>$revision_only?'revision_only':'saved','version'=>(int)$after['version']['option_value'],
                 'parent_updated'=>!$revision_only,'revision_id'=>$revision_only?$native:null];
+            if($compound){
+                $result['source_hash']=hash('sha256',$after['post']['post_content']);
+                $result['compound_verified']=true;
+                if($mode==='live_transition'){$result['navigation_allowed']=true;}
+            }
+            return $result;
         }catch(\Throwable $e){
             $reason=$e instanceof RuntimeException&&preg_match('/^[a-z_]{1,80}$/D',$e->getMessage())?$e->getMessage():'editor_operation_interrupted';
             if($started){
@@ -540,6 +576,39 @@ final class LocalDraftEditExperiment {
                 return self::conflict($reason);
             }
             return ['status'=>'refused','reason'=>$reason];
+        }
+    }
+
+    private static function compound_current_metadata(array $state):array {
+        $out=['_fusion'=>[],'_wp_page_template'=>[]];
+        foreach($state['meta'] as $row){
+            if(array_key_exists($row['meta_key'],$out)){$out[$row['meta_key']][]=$row['meta_value'];}
+        }
+        return $out;
+    }
+
+    /** Only the synthetic fixture's exact known metadata schema is allowed.
+     * This does not deserialize or validate arbitrary licensed Page Options.
+     */
+    private static function compound_metadata(array $before,string $mode,string $template,?string $layout):array {
+        $current=self::compound_current_metadata($before);
+        $allowed=[];
+        foreach(['wide','boxed'] as $value){
+            $allowed[]=serialize(['layout'=>$value,'unrelated_fixture'=>'preserve']);
+        }
+        if(count($current['_fusion'])!==1||!in_array($current['_fusion'][0],$allowed,true)||
+            count($current['_wp_page_template'])!==1||
+            !in_array($current['_wp_page_template'][0],['100-width.php','default'],true)){
+            throw new RuntimeException('compound_fixture_metadata_unsupported');
+        }
+        $current['_wp_page_template']=[$template];
+        if($mode==='live_save'){$current['_fusion']=[serialize(['layout'=>$layout,'unrelated_fixture'=>'preserve'])];}
+        return $current;
+    }
+
+    private static function verify_compound_metadata(array $state,array $expected):void {
+        if(self::compound_current_metadata($state)!==$expected){
+            throw new RuntimeException('compound_metadata_mismatch');
         }
     }
 
