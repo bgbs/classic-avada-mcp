@@ -297,7 +297,7 @@ final class LocalDraftEditExperiment {
      * including the metadata writes that edit_post makes before wp_update_post.
      * This is not registered with WordPress/Avada's live HTTP routes. */
     public static function editor_submit(array $token,string $mode,string $content,string $nonce,string $template='100-width.php'):array {
-        $id=$token['page_id']??null;$started=false;$before=null;$attempted=false;
+        $id=$token['page_id']??null;$started=false;$before=null;$attempted=false;$rollback_verified=false;
         try{
             if(!is_int($id)||count($token)!==4||!is_string($token['snapshot']??null)||
                 !is_int($token['version']??null)||$token['version']<1||!is_array($token['receipt']??null)||
@@ -349,6 +349,10 @@ final class LocalDraftEditExperiment {
                 // process. This tests controller behavior, not HTTP auth or
                 // transport middleware/token propagation in a browser.
                 $request=new \WP_REST_Request('POST','/wp/v2/pages/'.$id.'/autosaves');
+                // Limit response to the ID so the preview-only synthetic
+                // shortcode handlers are not invoked to render REST fields.
+                // Core's actual autosave persistence still runs.
+                $request->set_param('_fields','id');
                 $request->set_param('title',$row['post_title']);
                 $request->set_param('content',$content);
                 $request->set_param('excerpt',$row['post_excerpt']);
@@ -381,12 +385,15 @@ final class LocalDraftEditExperiment {
                     self::query('ROLLBACK');$started=false;
                     clean_post_cache($id);
                     if($before!==null&&self::capture($id,false,true)!==$before){return ['status'=>'needs_review','reason'=>'editor_rollback_mismatch'];}
+                    $rollback_verified=$before!==null;
                 }catch(\Throwable $ignored){return ['status'=>'needs_review','reason'=>'editor_rollback_unverified'];}
             }
             if(in_array($reason,['editor_version_conflict','editor_snapshot_conflict','editor_lock_conflict'],true)){
                 return ['status'=>'conflict','reason'=>$reason,'http_status'=>409,'message'=>self::CONFLICT];
             }
-            return ['status'=>$attempted?'rolled_back':'refused','reason'=>$reason];
+            // Do not label an exception after commit or an unobserved
+            // transaction outcome a successful rollback.
+            return ['status'=>$attempted?($rollback_verified?'rolled_back':'needs_review'):'refused','reason'=>$reason];
         }
     }
 

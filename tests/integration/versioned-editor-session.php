@@ -19,8 +19,9 @@ $raw=static function()use($id){
     $p=$wpdb->get_row($wpdb->prepare("SELECT * FROM {$wpdb->posts} WHERE ID=%d",$id),ARRAY_A);
     $m=$wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->postmeta} WHERE post_id=%d ORDER BY meta_id",$id),ARRAY_A);
     $r=$wpdb->get_results($wpdb->prepare("SELECT * FROM {$wpdb->posts} WHERE post_parent=%d AND post_type='revision' ORDER BY ID",$id),ARRAY_A);
+    $rm=$wpdb->get_results($wpdb->prepare("SELECT m.* FROM {$wpdb->postmeta} m JOIN {$wpdb->posts} r ON r.ID=m.post_id WHERE r.post_parent=%d AND r.post_type='revision' ORDER BY m.meta_id",$id),ARRAY_A);
     $v=$wpdb->get_var($wpdb->prepare("SELECT option_value FROM {$wpdb->options} WHERE option_name=%s",Edit::VERSION_PREFIX.$id));
-    return ['post'=>$p,'meta'=>$m,'revisions'=>$r,'version'=>(int)$v];
+    return ['post'=>$p,'meta'=>$m,'revisions'=>$r,'revision_meta'=>$rm,'version'=>(int)$v];
 };
 $replace=static function(string $text)use($id){
     $source=get_post($id)->post_content;
@@ -41,6 +42,15 @@ $expect_conflict=static function(array $token,string $route,string $content,stri
 };
 if($mode==='manual'){
     $old=Edit::editor_open($id);$original=$body();$meta=get_post_meta($id);
+    $before=$raw();
+    $bad=$old;$bad['version']++;
+    $result=Edit::editor_submit($bad,'manual',$original,$nonce);
+    session_check($result['status']==='refused'&&$result['reason']==='invalid_editor_proof'&&$raw()===$before,'Unsigned version change accepted.');
+    $bad=$old;unset($bad['receipt']);
+    $result=Edit::editor_submit($bad,'manual',$original,$nonce);
+    session_check($result['status']==='refused'&&$raw()===$before,'Missing editor receipt accepted.');
+    $result=Edit::editor_submit($old,'manual',$original,'invalid');
+    session_check($result['status']==='refused'&&$raw()===$before,'Invalid nonce accepted.');
     $p=Edit::apply($replace('MCP newer heading'));
     session_check($p['status']==='updated'&&$p['version']===$old['version']+1,'Versioned MCP edit failed: '.json_encode($p));
     // A stale native form contains older content, Page Options and template.
