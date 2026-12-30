@@ -36,6 +36,7 @@ final class NativeSaveComparison {
                 throw new InvalidArgumentException('Comparison source exceeds the reviewed UTF-8 byte limit.');
             }
         }
+        if(strlen($approved)>65536){throw new InvalidArgumentException('Approved source exceeds the compiler byte limit.');}
         $result=[
             'policy'=>'native-flex-draft-comparison-v1',
             'source_bytes'=>['approved'=>strlen($approved),'saved'=>strlen($saved),
@@ -135,6 +136,10 @@ final class NativeSaveComparison {
                 throw new RuntimeException('Unknown or opaque shortcode.');
             }
             $tag=$token['tag'];$parent=$stack===[]?null:$stack[count($stack)-1];
+            if($approved&&$gap!==''&&($parent===null||
+                !in_array($nodes[$parent]['tag'],['fusion_title','fusion_text'],true))){
+                throw new RuntimeException('Non-leaf content outside the compiled subset.');
+            }
             $gaps[]=$gap;$gap='';
             if($kind==='close'){
                 if($parent===null||$nodes[$parent]['tag']!==$tag){throw new RuntimeException('Invalid close.');}
@@ -149,7 +154,7 @@ final class NativeSaveComparison {
             $attrs=[];$spans=$doc->attribute_spans($token['start']);
             if(count($spans)>64){throw new RuntimeException('Attribute limit.');}
             foreach($spans as $name=>$span){
-                if(strlen($name)>160){throw new RuntimeException('Attribute name limit.');}
+                if(!is_string($name)||strlen($name)>160){throw new RuntimeException('Unsupported attribute name.');}
                 $attrs[$name]=substr($source,$span['start'],$span['end']-$span['start']);
             }
             if($approved){
@@ -168,6 +173,7 @@ final class NativeSaveComparison {
                 'start'=>$token['start'],'open'=>$token['raw'],'close'=>''];
             $hierarchy[]=['open',$i,$tag,$parent];$stack[]=$i;
         }
+        if($approved&&$gap!==''){throw new RuntimeException('Trailing content outside the compiled subset.');}
         $gaps[]=$gap;
         if($stack!==[]||$nodes===[]){throw new RuntimeException('Incomplete draft.');}
         // Confirm the baseline's native compiler row/column/leaf bounds.

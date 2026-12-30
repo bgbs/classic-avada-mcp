@@ -55,39 +55,57 @@ check(strlen(expand($original,false,true))-strlen($original)===302,'No-overlay d
 check(strlen(expand($original,true,false))-strlen($original)===332,'Empty-attribute delta mismatch.');
 $r=Compare::compare($original,$original,$original,$before,$before);
 check($r['body_classification']==='byte_identical'&&!$r['requires_review']&&!$r['write_authorized'],'Identical diagnostic failed.');
+$clean=expand($original,false,true);
 foreach([
-    str_replace('Synthetic heading','Altered heading',$expanded),
-    str_replace('&amp;','&#38;',$expanded),
-    str_replace('<p>Example left</p>','<p>Example left </p>',$expanded),
-    str_replace('size="3"','size="4"',$expanded),
-    str_replace('type_small="1_1"','type_small="1_2"',$expanded),
-    str_replace('type_small="1_1"','type_small="1_1" type_medium="1_1"',$expanded),
-    str_replace('first="true"','first="false"',$expanded),
-    str_replace('layout="1_2"','layout="1_1"',$expanded),
-    str_replace('link=""','link="https://example.invalid"',$expanded),
-    str_replace('border_position="all"','border_position="top"',$expanded),
-    str_replace('hover_type="none"','hover_type="zoom"',$expanded),
-    str_replace('type="1_2"','type="1_4"',$expanded),
-    str_replace('background_blend_mode="overlay"','background_color=""',$expanded),
-    str_replace('background_blend_mode="overlay"','background_image=""',$expanded),
-    str_replace(' type_small="1_1"','',$expanded),
-    str_replace('type="1_1" layout="1_1" type_small="1_1"','type_small="1_1" type="1_1" layout="1_1"',expand($original,false,true)),
-    str_replace('type="1_1"',"type='1_1'",expand($original,false,true)),
-    str_replace(' type="1_1"','  type="1_1"',expand($original,false,true)),
-    $expanded."\n",
+    str_replace('Synthetic heading','Altered heading',$clean),
+    str_replace('&amp;','&#38;',$clean),
+    str_replace('<p>Example left</p>','<p>Example left </p>',$clean),
+    $clean."\n",
 ] as $changed){
     $r=Compare::compare($original,$changed,$changed,$before,$before);
-    check($r['body_classification']==='requires_review'&&$r['requires_review'],'Substantive/lexical change was accepted.');
+    check($r['hierarchy_match']&&!$r['text_html_gap_bytes_match']&&count($r['changed_gap_positions'])>0&&
+        $r['body_classification']==='requires_review'&&$r['requires_review'],'Text/HTML/whitespace change was accepted.');
+}
+foreach([
+    str_replace('size="3"','size="4"',$clean),
+    str_replace('type_small="1_1"','type_small="1_2"',$clean),
+    str_replace('type_small="1_1"','type_small="1_1" type_medium="1_1"',$clean),
+    str_replace('first="true"','first="false"',$clean),
+    str_replace('layout="1_2"','layout="1_1"',$clean),
+    str_replace('link=""','link="https://example.invalid"',$clean),
+    str_replace('border_position="all"','border_position="top"',$clean),
+    str_replace('hover_type="none"','hover_type="zoom"',$clean),
+    str_replace('type="1_2"','type="1_4"',$clean),
+    str_replace('hover_type="none"','hover_type="none" background_color=""',$clean),
+    str_replace('hover_type="none"','hover_type="none" background_image=""',$clean),
+    str_replace(' type_small="1_1"','',$clean),
+] as $changed){
+    $r=Compare::compare($original,$changed,$changed,$before,$before);
+    $unexpected=array_filter($r['attribute_changes'],static fn($v)=>$v['classification']!=='reviewed_column_addition');
+    check($r['hierarchy_match']&&$r['text_html_gap_bytes_match']&&$unexpected!==[]&&
+        $r['body_classification']==='requires_review'&&$r['requires_review'],'Unreviewed attribute change was accepted.');
+}
+foreach([
+    str_replace('type="1_1" layout="1_1" type_small="1_1"','type_small="1_1" type="1_1" layout="1_1"',$clean),
+    str_replace('type="1_1"',"type='1_1'",$clean),
+    str_replace(' type="1_1"','  type="1_1"',$clean),
+] as $changed){
+    $r=Compare::compare($original,$changed,$changed,$before,$before);
+    check($r['tag_syntax_changes']!==[]&&$r['body_classification']==='requires_review'&&$r['requires_review'],'Tag lexeme change was accepted.');
 }
 foreach([
     str_replace('[fusion_title title_type="text" size="2"]','[fusion_title title_type="text" size="2" size="3"]',$original),
     str_replace('[/fusion_title]','[/unknown]',$original),
     $original.'[unknown]x[/unknown]',
     $original.'[[fusion_text]]',
+    str_replace(' type_small="1_1"',' type_small="1_1" 123="x"',$original),
 ] as $invalid){
     $r=Compare::compare($original,$invalid,$invalid,$before,$before);
     check($r['body_classification']==='unsupported'&&$r['requires_review'],'Ambiguous or unknown source was accepted.');
 }
+$outside='unexpected'.$original;
+$r=Compare::compare($outside,$outside,$outside,$before,$before);
+check($r['body_classification']==='unsupported'&&$r['requires_review'],'Unverified baseline outside generated layout accepted.');
 $shorter=row(column('1_1',leaf('Synthetic heading','<p>Intro &amp; example</p>','2')));
 $r=Compare::compare($original,$shorter,$shorter,$before,$before);
 check($r['hierarchy_match']===false&&$r['requires_review'],'Removed container not detected.');
