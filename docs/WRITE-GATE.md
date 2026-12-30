@@ -73,3 +73,8 @@ The next experiment is [repository-only existing-draft editing](EXISTING-DRAFT-E
 ## Next concurrency checkpoint
 
 Acceptance now requires a monotonically increasing version in addition to the parent-state fingerprint, atomic validation before native metadata or post persistence, and independent coverage of parent-writing and revision-only autosaves. A CI-only entry wrapper and version row extend the [existing-draft experiment](EXISTING-DRAFT-EDIT.md). The version is monotonic for participating paths in the disposable database, not a promise about unwrapped editor routes or restored backups. No new tool, production hook or live grant is authorized. The desired conflict response is: "This page has changed since you opened it. Your changes have not been saved. Reload the page to review the latest version before continuing." The actual browser UI and Avada editor flow must still be validated before hosted persistent editing.
+
+
+## Editor-session integrity checkpoint (repository only)
+
+The next gate adds an external recovery generation and a version-checked native lock refresh, and tests mixed native/MCP save ordering. Keep the existing-page writer excluded from the packaged plugin. A lock timestamp is not an editing snapshot or permission to overwrite; refreshing a heartbeat must not refresh the signed baseline. Preserve unsaved work on conflict and require explicit reload/reconciliation. Production recovery must coordinate generation rotation outside all restored data; rotating in the synthetic test is not evidence of successful provider restoration. Actual route and browser integration and licensed save/cache behavior still require verification and separate consent.

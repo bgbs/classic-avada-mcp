@@ -22,21 +22,58 @@ use RuntimeException;
  * and external side effects remain outside the experiment.
  */
 final class LocalDraftEditExperiment {
-    private const KIND='ci-existing-draft-text-v2';
-    private const EDITOR_KIND='ci-native-editor-session-v1';
+    private const KIND='ci-existing-draft-text-v3';
+    private const EDITOR_KIND='ci-native-editor-session-v2';
+    private static ?string $generation=null;
     public const CONFLICT='This page has changed since you opened it. Your changes have not been saved. Reload the page to review the latest version before continuing.';
     public const VERSION_PREFIX='_classic_avada_ci_edit_version_';
     private const SETTINGS=['home','siteurl','fusion_options','fusion_builder_settings',
         'fusion_tb_layout_default','show_on_front','page_on_front','page_for_posts'];
 
     private static function scope(int $id):void {
-        if(PHP_SAPI!=='cli'||!defined('WP_CLI')||WP_CLI!==true||
+        $cli=PHP_SAPI==='cli'&&defined('WP_CLI')&&WP_CLI===true;
+        $http=PHP_SAPI==='cli-server'&&defined('CLASSIC_AVADA_MCP_CI_HTTP_ENTRY')&&CLASSIC_AVADA_MCP_CI_HTTP_ENTRY===true&&
+            in_array($_SERVER['REMOTE_ADDR']??'', ['127.0.0.1','::1'],true);
+        if((!$cli&&!$http)||
             !defined('CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE')||CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE!==$id||$id<1||
             DraftWriteGate::mode()!=='explicit_local_only'||!DraftWriteGate::authorized()||
             wp_using_ext_object_cache()||!defined('FUSION_BUILDER_VERSION')||FUSION_BUILDER_VERSION!=='3.17.3'){
             throw new RuntimeException('scope_closed');
         }
         if(is_wp_error(PageAccess::get($id,true))){throw new RuntimeException('page_access_denied');}
+    }
+
+    /**
+     * A shared external generation lock spans the entire participating
+     * operation, including database commit/verification. Rotation uses
+     * LOCK_EX on the same private inode outside the disposable web root.
+     * This is an explicit operator protocol, NOT automatic restore detection.
+     */
+    private static function with_generation(callable $fn){
+        if(self::$generation!==null){return $fn();}
+        $path=getenv('MCP_CI_GENERATION_FILE');$root=realpath(ABSPATH);
+        if(!is_string($path)||$path===''||$root===false||realpath($path)!==$path||
+            str_starts_with($path,rtrim($root,DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR)||!is_file($path)){
+            throw new RuntimeException('external_generation_unavailable');
+        }
+        $handle=fopen($path,'rb');
+        if($handle===false){throw new RuntimeException('external_generation_unavailable');}
+        try{
+            if(!flock($handle,LOCK_SH)){throw new RuntimeException('external_generation_lock_failed');}
+            $st=fstat($handle);clearstatcache(true,$path);$named=stat($path);
+            if($st===false||$named===false||($st['mode']&0777)!==0600||$st['nlink']!==1||
+                ($st['mode']&0170000)!==0100000||$st['ino']!==$named['ino']||$st['dev']!==$named['dev']){
+                throw new RuntimeException('external_generation_invalid_file');
+            }
+            $bytes=stream_get_contents($handle,66);
+            if(!is_string($bytes)||preg_match('/^[a-f0-9]{64}\n$/D',$bytes)!==1){throw new RuntimeException('external_generation_invalid');}
+            self::$generation=substr($bytes,0,64);
+            return $fn();
+        }finally{
+            self::$generation=null;
+            flock($handle,LOCK_UN);
+            fclose($handle);
+        }
     }
 
     private static function rows(string $sql,int $limit):array {
@@ -101,7 +138,9 @@ final class LocalDraftEditExperiment {
             !in_array($versions[0]['autoload'],['no','off'],true)){
             throw new RuntimeException('version_state_invalid');
         }
-        $state=['post'=>$p,'meta'=>$meta,'record'=>$records,'revisions'=>$revisions,'revision_meta'=>$revision_meta,'settings'=>$settings,'version'=>$versions[0]];
+        if(self::$generation===null){throw new RuntimeException('external_generation_not_locked');}
+        $state=['post'=>$p,'meta'=>$meta,'record'=>$records,'revisions'=>$revisions,'revision_meta'=>$revision_meta,
+            'settings'=>$settings,'version'=>$versions[0],'generation'=>self::$generation];
         if(strlen(serialize($state))>1048576){throw new RuntimeException('snapshot_budget_exceeded');}
         return $state;
     }
@@ -136,6 +175,10 @@ final class LocalDraftEditExperiment {
     }
 
     public static function preview(int $id,array $op):array {
+        return self::with_generation(static fn()=>self::preview_guarded($id,$op));
+    }
+
+    private static function preview_guarded(int $id,array $op):array {
         self::scope($id);
         // Two independent captures reject observed drift. The commit-side
         // locking read, not this preview, is the final comparison boundary.
@@ -162,6 +205,11 @@ final class LocalDraftEditExperiment {
     }
 
     public static function apply(array $proof):array {
+        try{return self::with_generation(static fn()=>self::apply_guarded($proof));}
+        catch(\Throwable $e){return ['status'=>'refused','reason'=>'external_generation_unavailable'];}
+    }
+
+    private static function apply_guarded(array $proof):array {
         $id=$proof['page_id']??null;
         $started=false;$attempted=false;$before=null;
         try{
@@ -182,6 +230,7 @@ final class LocalDraftEditExperiment {
             // The first locking read obtains the current post row, waiting
             // for earlier transactions. Lock selected metadata, revisions
             // and settings before comparing the complete scoped fingerprint.
+            do_action('classic_avada_ci_before_lock','mcp',$id);
             $before=self::capture($id,true);
             if(!hash_equals($proof['snapshot'],self::fingerprint($before))){throw new RuntimeException('stale_snapshot');}
             $p=self::proposal($before,$proof['operation']);
@@ -200,6 +249,7 @@ final class LocalDraftEditExperiment {
                 throw new RuntimeException('state_changed_before_save');
             }
 
+            do_action('classic_avada_ci_after_validation','mcp',$id);
             $guard_seen=false;
             $guard=static function($data,$postarr,$original,$update)use($id,$p,$before,&$guard_seen){
                 // Do not intercept the native revision insert or unrelated
@@ -284,54 +334,78 @@ final class LocalDraftEditExperiment {
     /** Models a native editor load in the disposable test harness. No real
      * browser form integration, token injection, or native lock modification. */
     public static function editor_open(int $id):array {
+        return self::with_generation(static fn()=>self::editor_open_guarded($id));
+    }
+
+    private static function editor_open_guarded(int $id):array {
         self::scope($id);
         $a=self::capture($id,false,true);
         $b=self::capture($id,false,true);
         if($a!==$b){throw new RuntimeException('editor_open_state_changed');}
         $snapshot=self::editor_fingerprint($a);$version=(int)$a['version']['option_value'];
-        return ['page_id'=>$id,'snapshot'=>$snapshot,'version'=>$version,
-            'receipt'=>ChangeReceipt::issue(self::EDITOR_KIND,$id,$snapshot,$snapshot,[$version])];
+        $generation=$a['generation'];
+        return ['page_id'=>$id,'snapshot'=>$snapshot,'version'=>$version,'generation'=>$generation,
+            'receipt'=>ChangeReceipt::issue(self::EDITOR_KIND,$id,$snapshot,$snapshot,[$version,$generation])];
     }
 
     /** Test-only entry boundary wrapping the WHOLE native operation,
      * including the metadata writes that edit_post makes before wp_update_post.
      * This is not registered with WordPress/Avada's live HTTP routes. */
+    private static function valid_editor_proof(array $token,string $nonce):bool {
+        $id=$token['page_id']??null;
+        return is_int($id)&&count($token)===5&&is_string($token['snapshot']??null)&&
+            is_int($token['version']??null)&&$token['version']>0&&is_string($token['generation']??null)&&
+            preg_match('/^[a-f0-9]{64}$/D',$token['generation'])===1&&is_array($token['receipt']??null)&&
+            wp_verify_nonce($nonce,'update-post_'.$id)&&
+            ChangeReceipt::verify($token['receipt'],self::EDITOR_KIND,$id,$token['snapshot'],$token['snapshot'],[$token['version'],$token['generation']]);
+    }
+
+    private static function assert_editor_snapshot(array $token,array $state):void {
+        if(!hash_equals($state['generation'],$token['generation'])){throw new RuntimeException('editor_generation_conflict');}
+        if((int)$state['version']['option_value']!==$token['version']){throw new RuntimeException('editor_version_conflict');}
+        if(!hash_equals(self::editor_fingerprint($state),$token['snapshot'])){throw new RuntimeException('editor_snapshot_conflict');}
+    }
+
+    private static function conflict(string $reason):array {
+        return ['status'=>'conflict','reason'=>$reason,'http_status'=>409,'message'=>self::CONFLICT,
+            'reload_required'=>true,'preserve_local_work'=>true];
+    }
+
     public static function editor_submit(array $token,string $mode,string $content,string $nonce,string $template='100-width.php'):array {
+        try{return self::with_generation(static fn()=>self::editor_submit_guarded($token,$mode,$content,$nonce,$template));}
+        catch(\Throwable $e){return ['status'=>'refused','reason'=>'external_generation_unavailable'];}
+    }
+
+    private static function editor_submit_guarded(array $token,string $mode,string $content,string $nonce,string $template):array {
         $id=$token['page_id']??null;$started=false;$before=null;$attempted=false;$rollback_verified=false;
         try{
-            if(!is_int($id)||count($token)!==4||!is_string($token['snapshot']??null)||
-                !is_int($token['version']??null)||$token['version']<1||!is_array($token['receipt']??null)||
-                !in_array($mode,['manual','classic_autosave','rest_autosave'],true)||
+            if(!is_int($id)||!in_array($mode,['manual','classic_autosave','rest_autosave','rest_update'],true)||
                 strlen($content)>131072||preg_match('//u',$content)!==1||
                 !in_array($template,['100-width.php','default'],true)){
                 throw new RuntimeException('invalid_editor_submission');
             }
             self::scope($id);
-            if(!wp_verify_nonce($nonce,'update-post_'.$id)||
-                !ChangeReceipt::verify($token['receipt'],self::EDITOR_KIND,$id,$token['snapshot'],$token['snapshot'],[$token['version']])){
+            if(!self::valid_editor_proof($token,$nonce)){
                 throw new RuntimeException('invalid_editor_proof');
             }
             self::transactional_tables();
             self::query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
             self::query('START TRANSACTION');$started=true;
             self::query('SAVEPOINT classic_avada_ci_native');
+            do_action('classic_avada_ci_before_lock','native',$id);
             $before=self::capture($id,true,true);
-            if((int)$before['version']['option_value']!==$token['version']){
-                throw new RuntimeException('editor_version_conflict');
-            }
-            if(!hash_equals(self::editor_fingerprint($before),$token['snapshot'])){
-                throw new RuntimeException('editor_snapshot_conflict');
-            }
+            self::assert_editor_snapshot($token,$before);
             clean_post_cache($id);
             self::scope($id);
-            if(self::capture($id,true,true)!==$before||
-                !ChangeReceipt::verify($token['receipt'],self::EDITOR_KIND,$id,$token['snapshot'],$token['snapshot'],[$token['version']])){
+            if(self::capture($id,true,true)!==$before||!self::valid_editor_proof($token,$nonce)){
                 throw new RuntimeException('editor_snapshot_conflict');
             }
             if(!function_exists('edit_post')){require_once ABSPATH.'wp-admin/includes/post.php';}
             $other_lock=wp_check_post_lock($id);
-            if($mode==='manual'&&$other_lock){throw new RuntimeException('editor_lock_conflict');}
-            $revision_only=$mode!=='manual'&&(bool)$other_lock;
+            $autosave=in_array($mode,['classic_autosave','rest_autosave'],true);
+            if(!$autosave&&$other_lock){throw new RuntimeException('editor_lock_conflict');}
+            $revision_only=$autosave&&(bool)$other_lock;
+            do_action('classic_avada_ci_after_validation','native',$id);
             $row=$before['post'];
             $form=['post_id'=>$id,'post_ID'=>$id,'post_type'=>'page','post_status'=>'draft',
                 'post_title'=>$row['post_title'],'content'=>$content,'excerpt'=>$row['post_excerpt'],
@@ -348,7 +422,7 @@ final class LocalDraftEditExperiment {
                 // Real core REST route dispatch inside the authenticated CLI
                 // process. This tests controller behavior, not HTTP auth or
                 // transport middleware/token propagation in a browser.
-                $request=new \WP_REST_Request('POST','/wp/v2/pages/'.$id.'/autosaves');
+                $request=new \WP_REST_Request('POST','/wp/v2/pages/'.$id.($mode==='rest_autosave'?'/autosaves':''));
                 // Limit response to the ID so the preview-only synthetic
                 // shortcode handlers are not invoked to render REST fields.
                 // Core's actual autosave persistence still runs.
@@ -356,6 +430,7 @@ final class LocalDraftEditExperiment {
                 $request->set_param('title',$row['post_title']);
                 $request->set_param('content',$content);
                 $request->set_param('excerpt',$row['post_excerpt']);
+                if($mode==='rest_update'){$request->set_param('template',$template);}
                 $response=rest_do_request($request);
                 if($response->is_error()){throw new RuntimeException('native_autosave_failed');}
                 $native=$response->get_data()['id']??null;
@@ -388,8 +463,8 @@ final class LocalDraftEditExperiment {
                     $rollback_verified=$before!==null;
                 }catch(\Throwable $ignored){return ['status'=>'needs_review','reason'=>'editor_rollback_unverified'];}
             }
-            if(in_array($reason,['editor_version_conflict','editor_snapshot_conflict','editor_lock_conflict'],true)){
-                return ['status'=>'conflict','reason'=>$reason,'http_status'=>409,'message'=>self::CONFLICT];
+            if(in_array($reason,['editor_generation_conflict','editor_version_conflict','editor_snapshot_conflict','editor_lock_conflict'],true)){
+                return self::conflict($reason);
             }
             // Do not label an exception after commit or an unobserved
             // transaction outcome a successful rollback.
@@ -397,8 +472,69 @@ final class LocalDraftEditExperiment {
         }
     }
 
+    /**
+     * Native lock refresh without re-signing an editor-open snapshot. A
+     * stale token cannot renew this protected fixture's lock. The native
+     * lock function is invoked only after the same locked state comparison.
+     */
+    public static function editor_heartbeat(array $token,string $nonce):array {
+        try{return self::with_generation(static fn()=>self::heartbeat_guarded($token,$nonce));}
+        catch(\Throwable $e){return ['status'=>'refused','reason'=>'external_generation_unavailable'];}
+    }
+
+    private static function heartbeat_guarded(array $token,string $nonce):array {
+        $id=$token['page_id']??null;$started=false;$before=null;
+        try{
+            if(!is_int($id)){throw new RuntimeException('invalid_editor_proof');}
+            self::scope($id);
+            if(!self::valid_editor_proof($token,$nonce)){throw new RuntimeException('invalid_editor_proof');}
+            self::transactional_tables();
+            self::query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+            self::query('START TRANSACTION');$started=true;
+            self::query('SAVEPOINT classic_avada_ci_heartbeat');
+            $before=self::capture($id,true,true);
+            self::assert_editor_snapshot($token,$before);
+            clean_post_cache($id);
+            self::scope($id);
+            if(self::capture($id,true,true)!==$before||!self::valid_editor_proof($token,$nonce)){
+                throw new RuntimeException('editor_snapshot_conflict');
+            }
+            require_once ABSPATH.'wp-admin/includes/post.php';
+            require_once ABSPATH.'wp-admin/includes/misc.php';
+            if(wp_check_post_lock($id)){throw new RuntimeException('editor_lock_conflict');}
+            $response=wp_refresh_post_lock([],['wp-refresh-post-lock'=>['post_id'=>$id]],'page');
+            if(!is_string($response['wp-refresh-post-lock']['new_lock']??null)){throw new RuntimeException('lock_refresh_failed');}
+            $after=self::capture($id,true,true);
+            $without_lock=static function(array $state):array{
+                $state['meta']=array_values(array_filter($state['meta'],static fn($r)=>$r['meta_key']!=='_edit_lock'));
+                return $state;
+            };
+            if($without_lock($before)!==$without_lock($after)||
+                !hash_equals(self::editor_fingerprint($after),$token['snapshot'])){
+                throw new RuntimeException('heartbeat_changed_protected_state');
+            }
+            self::query('RELEASE SAVEPOINT classic_avada_ci_heartbeat');
+            self::query('COMMIT');$started=false;
+            clean_post_cache($id);
+            if(self::capture($id,false,true)!==$after){return ['status'=>'needs_review','reason'=>'heartbeat_post_commit_mismatch'];}
+            return ['status'=>'lock_refreshed','parent_updated'=>false]+$response;
+        }catch(\Throwable $e){
+            $reason=$e instanceof RuntimeException&&preg_match('/^[a-z_]{1,80}$/D',$e->getMessage())?$e->getMessage():'heartbeat_interrupted';
+            if($started){
+                try{
+                    self::query('ROLLBACK');$started=false;clean_post_cache($id);
+                    if($before!==null&&self::capture($id,false,true)!==$before){return ['status'=>'needs_review','reason'=>'heartbeat_rollback_mismatch'];}
+                }catch(\Throwable $ignored){return ['status'=>'needs_review','reason'=>'heartbeat_rollback_unverified'];}
+            }
+            if(in_array($reason,['editor_generation_conflict','editor_version_conflict','editor_snapshot_conflict','editor_lock_conflict'],true)){
+                return self::conflict($reason);
+            }
+            return ['status'=>'refused','reason'=>$reason];
+        }
+    }
+
     private static function verify_native_parent(array $before,array $after):void {
-        foreach(['record','settings','version'] as $key){
+        foreach(['record','settings','version','generation'] as $key){
             if($before[$key]!==$after[$key]){throw new RuntimeException('native_parent_scope_changed');}
         }
         $old=$before['post'];$new=$after['post'];
@@ -423,7 +559,7 @@ final class LocalDraftEditExperiment {
     }
 
     private static function verify_isolated_autosave(array $before,array $after,int $id,int $revision,string $content):void {
-        foreach(['post','meta','record','settings','version'] as $key){
+        foreach(['post','meta','record','settings','version','generation'] as $key){
             if($before[$key]!==$after[$key]){throw new RuntimeException('autosave_changed_parent');}
         }
         self::verify_prior_revisions($before,$after,true);
@@ -446,7 +582,7 @@ final class LocalDraftEditExperiment {
         if($b['post_content']!==$source){throw new RuntimeException('stored_content_mismatch');}
         foreach(['post_content','post_modified','post_modified_gmt'] as $name){unset($a[$name],$b[$name]);}
         if($a!==$b){throw new RuntimeException('unexpected_post_fields_changed');}
-        foreach(['meta','record','settings','version'] as $key){
+        foreach(['meta','record','settings','version','generation'] as $key){
             if($before[$key]!==$after[$key]){throw new RuntimeException('unexpected_metadata_or_settings_changed');}
         }
         $old=array_column($before['revisions'],null,'ID');

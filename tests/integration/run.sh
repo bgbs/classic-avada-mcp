@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$RUNNER_TEMP/avada-wp"
+# This random generation is outside the disposable web root and database.
+export MCP_CI_GENERATION_FILE="$RUNNER_TEMP/classic-avada-ci-generation"
+python3 -I tests/integration/editor-generation.py init "$MCP_CI_GENERATION_FILE"
 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/abilities.php"
 export MCP_ADMIN_PASSWORD="$(wp --path="$root" user application-password create ci-admin integration-admin --porcelain)"
 export MCP_EDITOR_PASSWORD="$(wp --path="$root" user application-password create ci-editor integration-editor --porcelain)"
@@ -88,6 +91,44 @@ for mode in manual classic_parent classic_revision rest_parent rest_revision cle
     MCP_CI_EDITOR_MODE="$mode" wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/versioned-editor-session.php"
 done
 unset MCP_CI_EDITOR_ID
+# Mixed native/MCP contention and restore-generation protocol on a separate
+# fixture. The file lock and row-lock barriers coordinate real CLI processes.
+integrity="$GITHUB_WORKSPACE/tests/integration/editor-integrity.php"
+export MCP_CI_INTEGRITY_ID="$(MCP_CI_EDIT_VARIANT=mixed MCP_CI_EDIT_MODE=setup wp --path="$root" eval-file "$edit_fixture")"
+export MCP_CI_INTEGRITY_DIR="$(mktemp -d "$RUNNER_TEMP/ci-integrity-XXXXXX")"
+for leader in mcp native; do
+    if [ "$leader" = mcp ]; then follower=native; else follower=mcp; fi
+    rm -f "$MCP_CI_INTEGRITY_DIR"/{leader_locked,follower_attempt,follower_done}
+    MCP_CI_INTEGRITY_MODE=prepare wp --path="$root" eval-file "$integrity" > "$MCP_CI_INTEGRITY_DIR/proof.json"
+    MCP_CI_INTEGRITY_MODE=worker MCP_CI_RACE_KIND="$leader" MCP_CI_RACE_ROLE=leader wp --path="$root" eval-file "$integrity" > "$MCP_CI_INTEGRITY_DIR/leader.json" &
+    leader_pid=$!
+    MCP_CI_INTEGRITY_MODE=worker MCP_CI_RACE_KIND="$follower" MCP_CI_RACE_ROLE=follower wp --path="$root" eval-file "$integrity" > "$MCP_CI_INTEGRITY_DIR/follower.json" &
+    follower_pid=$!
+    wait "$leader_pid"
+    wait "$follower_pid"
+    python3 -I - "$leader" "$MCP_CI_INTEGRITY_DIR" <<'PY'
+import json, pathlib, sys
+leader, directory = sys.argv[1], pathlib.Path(sys.argv[2])
+a = json.loads((directory / "leader.json").read_text())
+b = json.loads((directory / "follower.json").read_text())
+assert a["status"] == ("updated" if leader == "mcp" else "saved"), a
+assert (b["status"], b["reason"]) in (
+    [("conflict", "editor_version_conflict")] if leader == "mcp"
+    else [("refused", "editor_lock_present"), ("refused", "stale_snapshot")]
+), b
+print("Mixed concurrent race:", leader, "committed first; other writer refused.")
+PY
+    MCP_CI_INTEGRITY_MODE=race_verify MCP_CI_RACE_LEADER="$leader" wp --path="$root" eval-file "$integrity"
+done
+MCP_CI_INTEGRITY_MODE=prepare wp --path="$root" eval-file "$integrity" > "$MCP_CI_INTEGRITY_DIR/proof.json"
+mv "$MCP_CI_GENERATION_FILE" "$MCP_CI_GENERATION_FILE.disabled"
+MCP_CI_INTEGRITY_MODE=missing_generation wp --path="$root" eval-file "$integrity"
+mv "$MCP_CI_GENERATION_FILE.disabled" "$MCP_CI_GENERATION_FILE"
+python3 -I tests/integration/editor-generation.py rotate "$MCP_CI_GENERATION_FILE"
+MCP_CI_INTEGRITY_MODE=generation wp --path="$root" eval-file "$integrity"
+MCP_CI_INTEGRITY_MODE=cleanup wp --path="$root" eval-file "$integrity"
+rm -rf "$MCP_CI_INTEGRITY_DIR"
+unset MCP_CI_INTEGRITY_DIR MCP_CI_INTEGRITY_ID
 MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
 rm "$root/wp-content/mu-plugins/classic-avada-ci-draft-scope.php"
 MCP_DRAFT_MODE=disabled wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/draft-write-fixture.php"

@@ -15,7 +15,7 @@ add_filter('theme_page_templates',static function(array $templates):array{
 edit_check(DraftWriteGate::mode()==='explicit_local_only'&&DraftWriteGate::authorized()&&!wp_using_ext_object_cache(),'Disposable fixture scope missing.');
 $mode=getenv('MCP_CI_EDIT_MODE')?:'setup';
 if($mode==='setup'){
-    $plan=['title'=>getenv('MCP_CI_EDIT_VARIANT')==='editor'?'CI versioned editor session fixture':'CI existing native draft experiment','containers'=>[['columns'=>[['elements'=>[
+    $plan=['title'=>match(getenv('MCP_CI_EDIT_VARIANT')){'editor'=>'CI versioned editor session fixture','integrity'=>'CI HTTP integrity fixture','mixed'=>'CI mixed concurrent fixture',default=>'CI existing native draft experiment'},'containers'=>[['columns'=>[['elements'=>[
         ['kind'=>'title','content'=>'Original fixture heading','size'=>'2'],
         ['kind'=>'text','format'=>'rich','content'=>'<p>Preserve <strong>this block</strong></p>'],
     ]]]]]];
