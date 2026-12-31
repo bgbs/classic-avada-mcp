@@ -1,4 +1,12 @@
-# Existing-draft editing — first native update experiment
+# Existing-draft editing
+
+**Local beta** — [Licensed checks](testing/LICENSED-EDITOR-BETA.md) · [Single-draft setup](../lab/licensed/README.md) · [Authenticated test client](../tests/licensed/README.md)
+
+The repository now has a separate loopback lab server and a scoped adapter for the licensed backend and Live Builder. The standard plugin excludes both. The earlier experiments below explain the CI coverage and design decisions.
+
+The new signed edit proof binds a proposed list of up to 20 structural operations, the original byte offsets, source hash, page state and expected output. The laboratory client performs a single Title replacement. The integration tests also cover Title size, Text Block updates, insertion, moves, duplication and removal on supported structures. Styled elements have narrower rules. Neither the proof nor an existing page ID authorizes arbitrary shortcode submission.
+
+A successful application issues a short-lived exact revert proof tied to a verified historical revision. Revert goes through the native update path and retains previous history. The writer reserves room for a baseline revision when needed, the update, its inverse and both version changes. Before commit it projects the original body into the parent and one additional revision, using the observed metadata and growth margins. If the inverse exceeds the bounded capture limits, the application rolls back. This assumes the measured hook behavior. A later hook change or intervening edit can still invalidate recovery. Always inspect storage independently after an ambiguous result.
 
 ## Scope and state
 

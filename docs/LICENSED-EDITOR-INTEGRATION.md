@@ -1,5 +1,9 @@
 # Licensed editor integration handoff
 
+**Beta checkpoint** — [Runtime observation](testing/LICENSED-EDITOR-RUNTIME.md) · [Measured local acceptance and remaining gaps](testing/LICENSED-EDITOR-BETA.md) · [Repository-only lab](../lab/licensed/README.md)
+
+The following sections preserve the original phased assignment. The subsequent local beta authorization covered one isolated fixture at a time. The default ZIP contains no existing-draft server or native editing adapter.
+
 ## Purpose and isolation
 
 This is the primary next engineering milestone after the local work-recovery regressions. It is **not** authorization to install a writer on any hosted application. The repository-only Chromium tests exercise a restricted synthetic form; they do not establish native Avada behavior. Use the already licensed private reference package and a separately authorized disposable local WordPress installation, not the existing Cloudways staging site or its preserved draft. No customer data or commercial source should enter public CI. Do not copy the staging database, restore the staging site, patch vendor files or change the hosted MCP plugin. If a local licensed runtime is not available, report the blocker rather than substituting another synthetic editor.

@@ -1,12 +1,14 @@
 # Classic Avada MCP roadmap
 
-Status: engineering plan; no new runtime compatibility claims yet.
+**Current milestone — 0.4.0-beta.1** · [Installation and beta limits](../README.md) · [Licensed local results](testing/LICENSED-EDITOR-BETA.md)
+
+The versioned stages below describe the larger project. Some later-stage previews are already available in this beta. Existing-page editing is available only in the separate disposable lab.
 
 ## Baseline
 
 Upstream is gerardaskes2/avada-mcp v0.3.0, commit 424cc624af4f223ce56ff8a7b95fc8073060d708 (June 10, 2026), MIT license. Retain attribution and history. Existing tools discover elements and schemas, list/read/create/update pages, and list/import media. Existing transport is a standalone Streamable HTTP server.
 
-Target Avada Classic 7.17.2, Builder 3.17.2, Core 5.17.2. Theme version and changelog reviewed; standalone Builder/Core and a licensed runtime are still required. Keep commercial packages and private engineering reference out of public Git and CI.
+The initial target was Avada Classic 7.17.2, Builder 3.17.2 and Core 5.17.2. The licensed local beta test used 7.17.3, 3.17.3 and 5.17.3. Keep commercial packages and private engineering reference out of public Git and CI.
 
 ## Architecture
 
@@ -41,8 +43,9 @@ Check initialization order, REST context, third-party registries, multilingual s
 ## Release stages
 
 ### 0.4 — Secure foundation
-- [ ] Add test harness, lint, dependency detection, read-only context and adapter integration.
-- [ ] Replace coarse bearer authorization with identity-based permissions and safe media imports.
+- [x] Add test harness, lint, dependency detection, read-only context and adapter integration.
+- [x] Replace the old bearer endpoint with the official adapter and identity-based permissions.
+- [ ] Review a separate safe import workflow before enabling any media tools.
 - [ ] Validate schema, private content access, role boundaries, disabled writes and errors.
 - [ ] Document transport migration and remote authentication requirements.
 
@@ -75,22 +78,15 @@ Check initialization order, REST context, third-party registries, multilingual s
 - [ ] Licensed staging integration tests across supported PHP, WordPress and Classic versions.
 - [ ] Verify MCP handshake, discovery, no-op round trips, editor interoperability, rendering, permission failures and rollback.
 - [ ] Document supported/partial/unsupported features, installation, authentication and migration.
-- [ ] Package an installable plugin ZIP; retain MIT notice and exclude vendor packages, secrets and production data.
+- [x] Package an installable plugin ZIP with the MIT notice. Exclude commercial packages, secrets, lab tooling and production data.
 
 ## Release gates
 
 Public CI uses synthetic fixtures; licensed runtime tests use a private test environment. Do not deploy the upstream fork or development changes to production merely because smoke tests pass. Do not commit Avada commercial files or customer data to this public repository.
 
-## Next tasks
+## After the local preview beta
 
-1. Obtain matching Builder/Core source through authorized channels.
-2. Map element registration, specialized post types, settings, persistence and native validation.
-3. Start test harness and read-only runtime context, then adapter integration.
-4. Repair parser and serializer before enabling broader write capabilities.
-
-## Current development checkpoint
-
-The development branch implements read-only native MCP transport, lossless tokenization, constrained schema discovery, global design and Page Options previews, guarded element attributes and simple structural/rich-text previews, specialized object discovery, signed receipts and revalidation. The pending release gates remain licensed Avada runtime validation, broader native field/element coverage, specialized builder settings and assignments, and actual race-safe persistence with backup/rollback and native cache hooks. No production write support is enabled.
-
-
-The first licensed draft creation, native reopen/save and read-only comparison have now passed their scoped checks. The existing-draft editing experiment starts with one in-place Title/Text replacement in disposable WordPress CI, not unrestricted page rewriting. See [EXISTING-DRAFT-EDIT.md](EXISTING-DRAFT-EDIT.md). Published pages, shared elements, site-wide configuration and hosted existing-page writes remain out of scope.
+1. Repeat the guarded workflow across supported licensed versions and with multiple PHP workers. Inspect the native revision, cache and autosave paths, including other users and reconnects.
+2. Verify durable private recovery, explicit reconciliation, restore-generation handling and recovery capacity before considering a hosted editing gate.
+3. Expand native element, design and specialized builder coverage with measured storage and rendering evidence.
+4. Keep hosted editing, publishing, media imports, shared definitions and global settings changes closed pending separate review and authorization. See [the write gate](WRITE-GATE.md).

@@ -1,4 +1,8 @@
-# 0.4.0-alpha.8: local-only experimental draft creation
+# Development notes
+
+For the 0.4.0-beta.1 package, use the [current installation guide](../README.md) and [licensed test report](testing/LICENSED-EDITOR-BETA.md). The [separate licensed lab](../lab/licensed/README.md) is excluded from the ZIP.
+
+## Historical alpha.8 notes on local draft creation
 
 This branch is an experimental development preview, not a production release. The original MIT-licensed v0.3.0 implementation is retained in Git history and its existing source files, but the old REST server and its bearer-token authentication are deliberately not bootstrapped. Existing write tools, page/media tools and third-party legacy registration hooks are not available in this alpha.
 
