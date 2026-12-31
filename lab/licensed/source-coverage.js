@@ -21,7 +21,17 @@
   for (let i = 0; i < current.model.length; i++) {
     const a = initial.model[i], b = current.model[i];
     if (a.id !== b.id || a.element !== b.element || a.parent !== b.parent) return false;
-    if (JSON.stringify(a.params) === JSON.stringify(b.params)) continue;
+    const before = a.params || {}, after = b.params || {};
+    // Live omits empty column and Text Block defaults when serializing.
+    // Ignore only disappearance of empty parameters already present. The
+    // server independently checks every submitted opening tag against SQL.
+    const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+    const changed = [...keys].filter(k => {
+      if (before[k] === '' && !Object.hasOwn(after,k) && k !== 'element_content' &&
+          ['fusion_builder_column','fusion_text'].includes(a.element)) return false;
+      return JSON.stringify(before[k]) !== JSON.stringify(after[k]);
+    });
+    if (!changed.length) continue;
     if (++changedModels > 1 || edits.length !== 1) return false;
     const j = edits[0];
     if (old[j].tag !== a.element || typeof a.params?.element_content !== 'string' ||
