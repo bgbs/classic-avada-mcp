@@ -13,8 +13,8 @@ use AvadaMcp\Foundation\RegistryInspector;
 use RuntimeException;
 
 /**
- * Repository-only native update experiment for disposable WP-CLI CI fixtures.
- * NOT packaged, registered with MCP, or suitable for a licensed/hosted site.
+ * Repository-only update experiment for owned, disposable local drafts.
+ * Never package this file. The optional lab bootstrap lives outside src/.
  *
  * All cooperating test paths use a shared post-row lock and version. The
  * repository-only native entry wrapper tests stale submissions, not a live
@@ -23,6 +23,8 @@ use RuntimeException;
  */
 final class LocalDraftEditExperiment {
     private const KIND='ci-existing-draft-text-v3';
+    private const EDIT='lab-draft-structure-v1';
+    private const REVERT='lab-draft-revert-v1';
     private const EDITOR_KIND='ci-native-editor-session-v3';
     private static ?string $generation=null;
     public const CONFLICT='This page has changed since you opened it. Your changes have not been saved. Reload the page to review the latest version before continuing.';
@@ -154,6 +156,11 @@ final class LocalDraftEditExperiment {
             !is_string($op['text']??null)||trim($op['text'])===''){
             throw new RuntimeException('only_one_nonempty_text_replacement');
         }
+        return self::structural_proposal($state,[$op]);
+    }
+
+    /** Regenerate from storage, never from client-supplied replacement source. */
+    private static function structural_proposal(array $state,array $operations):array {
         $registry=new RegistryInspector();
         $sizes=[];$hints=[];
         foreach(['fusion_title','fusion_text'] as $tag){
@@ -169,9 +176,23 @@ final class LocalDraftEditExperiment {
         }
         $source=$state['post']['post_content'];
         $editor=new StructuralEditor($source,['fusion_title','fusion_text'],$sizes,$hints);
-        $p=$editor->preview(hash('sha256',$source),[$op]);
+        $p=$editor->preview(hash('sha256',$source),$operations);
         if($p['source']===$source||strlen($p['source'])>131072){throw new RuntimeException('no_change_or_size_limit');}
         return $p;
+    }
+
+    /** For the local native route guard only. Hold the generation lock for the whole operation. */
+    public static function native_snapshot(int $id,bool $locking=false):array {
+        self::scope($id);
+        return self::with_generation(static fn()=>self::capture($id,$locking,true));
+    }
+
+    public static function advance_native_version(int $id,array $state):array {
+        self::scope($id);
+        return self::with_generation(static function()use($id,$state){
+            if(self::capture($id,true,true)!==$state){throw new RuntimeException('native_state_changed');}
+            return self::advance_version($id,$state,true);
+        });
     }
 
     public static function preview(int $id,array $op):array {
@@ -189,6 +210,122 @@ final class LocalDraftEditExperiment {
         $snapshot=self::fingerprint($a);
         return ['page_id'=>$id,'snapshot'=>$snapshot,'after_hash'=>$p['after_hash'],'operation'=>$op,
             'receipt'=>ChangeReceipt::issue(self::KIND,$id,$snapshot,$p['after_hash'],[$op]),'confirm'=>true];
+    }
+
+    /**
+     * Signed structural plans are separate from the CI single-title fixture.
+     * Source offsets are valid only for the exact inspected bytes. Normalize
+     * object key order for transport, never reorder the operation list.
+     */
+    public static function preview_edits(int $id,string $hash,array $operations):array {
+        return self::with_generation(static function()use($id,$hash,$operations){
+            self::scope($id);
+            $before=self::capture($id);
+            if(!hash_equals(hash('sha256',$before['post']['post_content']),$hash)){
+                throw new RuntimeException('stale_source');
+            }
+            $operations=self::ordered_operations($operations);
+            $p=self::structural_proposal($before,$operations);
+            if(self::capture($id)!==$before){throw new RuntimeException('preview_state_changed');}
+            $snapshot=self::fingerprint($before);
+            $intent=['source_hash'=>$hash,'operations'=>$operations];
+            $proof=['page_id'=>$id,'snapshot'=>$snapshot,'after_hash'=>$p['after_hash'],
+                'receipt'=>ChangeReceipt::issue(self::EDIT,$id,$snapshot,$p['after_hash'],$intent)]+$intent;
+            return ['status'=>'previewed','proof'=>$proof,'changes'=>$p['changes'],'persisted'=>false,
+                'version'=>(int)$before['version']['option_value'],
+                'new_revisions'=>self::baseline_revision($before)===null?2:1];
+        });
+    }
+
+    private static function ordered_operations(array $operations):array {
+        if(!array_is_list($operations)||!$operations||count($operations)>20){
+            throw new RuntimeException('invalid_operation_count');
+        }
+        foreach($operations as $i=>$op){
+            if(!is_array($op)||count($op)>6||!is_string($op['op']??null)||
+                (in_array($op['op'],['insert','replace_text'],true)&&
+                (!is_string($op['text']??null)||trim($op['text'])===''))){
+                throw new RuntimeException('invalid_operation');
+            }
+            foreach($op as $v){
+                if(!is_int($v)&&(!is_string($v)||strlen($v)>4096)){throw new RuntimeException('invalid_operation_value');}
+            }
+            ksort($op,SORT_STRING);
+            $operations[$i]=$op;
+        }
+        return $operations;
+    }
+
+    /** An original stored body must be recoverable from a real non-autosave revision. */
+    private static function baseline_revision(array $state):?int {
+        foreach(array_reverse($state['revisions']) as $revision){
+            if($revision['post_status']==='inherit'&&!str_contains($revision['post_name'],'-autosave-')&&
+                $revision['post_content']===$state['post']['post_content']){
+                return (int)$revision['ID'];
+            }
+        }
+        return null;
+    }
+
+    // Reject truthy strings and numbers even when called by weakly typed WordPress code.
+    public static function apply_edits(array $proof,mixed $confirm):array {
+        return self::structural_write(self::EDIT,$proof,$confirm===true);
+    }
+
+    public static function revert_edits(array $proof,mixed $confirm):array {
+        return self::structural_write(self::REVERT,$proof,$confirm===true);
+    }
+
+    private static function structural_write(string $kind,array $proof,bool $confirm):array {
+        if(!$confirm){return ['status'=>'refused','reason'=>'confirmation_required'];}
+        try{return self::with_generation(static fn()=>self::apply_guarded($proof,$kind));}
+        catch(\Throwable $e){return ['status'=>'refused','reason'=>'external_generation_unavailable'];}
+    }
+
+    private static function signed_intent(string $kind,array $proof):array {
+        if($kind===self::KIND){
+            if(count($proof)!==6||($proof['confirm']??null)!==true||!is_array($proof['operation']??null)){
+                throw new RuntimeException('invalid_proof');
+            }
+            return [$proof['operation']];
+        }
+        if(count($proof)!==6||!is_string($proof['source_hash']??null)||
+            !preg_match('/^[a-f0-9]{64}$/D',$proof['source_hash'])||count($proof['receipt'])!==2){
+            throw new RuntimeException('invalid_proof');
+        }
+        if($kind===self::EDIT&&is_array($proof['operations']??null)){
+            return ['source_hash'=>$proof['source_hash'],'operations'=>self::ordered_operations($proof['operations'])];
+        }
+        if($kind===self::REVERT&&is_int($proof['revision_id']??null)&&$proof['revision_id']>0){
+            return ['source_hash'=>$proof['source_hash'],'revision_id'=>$proof['revision_id']];
+        }
+        throw new RuntimeException('invalid_proof');
+    }
+
+    /** Only the post-commit result of this exact update can nominate an undo revision. */
+    private static function undo_proof(array $after,int $revision,string $priorHash):array {
+        $id=(int)$after['post']['ID'];
+        $snapshot=self::fingerprint($after);
+        $intent=['source_hash'=>hash('sha256',$after['post']['post_content']),'revision_id'=>$revision];
+        return ['page_id'=>$id,'snapshot'=>$snapshot,'after_hash'=>$priorHash,
+            'receipt'=>ChangeReceipt::issue(self::REVERT,$id,$snapshot,$priorHash,$intent)]+$intent;
+    }
+
+    private static function locked_proposal(string $kind,array $before,array $intent):array {
+        if($kind===self::KIND){return self::proposal($before,$intent[0]);}
+        if(!hash_equals(hash('sha256',$before['post']['post_content']),$intent['source_hash'])){
+            throw new RuntimeException('stale_source');
+        }
+        if($kind===self::EDIT){return self::structural_proposal($before,$intent['operations']);}
+        // The verified proof refers to the actual baseline identified while
+        // holding the original locks. There is no general restore-by-ID route.
+        foreach($before['revisions'] as $row){
+            if((int)$row['ID']===$intent['revision_id']&&$row['post_status']==='inherit'&&
+                !str_contains($row['post_name'],'-autosave-')&&strlen($row['post_content'])<=131072){
+                return ['source'=>$row['post_content'],'after_hash'=>hash('sha256',$row['post_content'])];
+            }
+        }
+        throw new RuntimeException('baseline_revision_missing');
     }
 
     private static function transactional_tables():void {
@@ -209,17 +346,17 @@ final class LocalDraftEditExperiment {
         catch(\Throwable $e){return ['status'=>'refused','reason'=>'external_generation_unavailable'];}
     }
 
-    private static function apply_guarded(array $proof):array {
+    private static function apply_guarded(array $proof,string $kind=self::KIND):array {
         $id=$proof['page_id']??null;
         $started=false;$attempted=false;$before=null;
         try{
-            if(!is_int($id)||count($proof)!==6||($proof['confirm']??null)!==true||
-                !is_string($proof['snapshot']??null)||!is_string($proof['after_hash']??null)||
-                !is_array($proof['operation']??null)||!is_array($proof['receipt']??null)){
+            if(!is_int($id)||!is_string($proof['snapshot']??null)||!is_string($proof['after_hash']??null)||
+                !is_array($proof['receipt']??null)){
                 throw new RuntimeException('invalid_proof');
             }
             self::scope($id);
-            if(!ChangeReceipt::verify($proof['receipt'],self::KIND,$id,$proof['snapshot'],$proof['after_hash'],[$proof['operation']])){
+            $intent=self::signed_intent($kind,$proof);
+            if(!ChangeReceipt::verify($proof['receipt'],$kind,$id,$proof['snapshot'],$proof['after_hash'],$intent)){
                 throw new RuntimeException('invalid_receipt');
             }
             self::transactional_tables();
@@ -233,23 +370,45 @@ final class LocalDraftEditExperiment {
             do_action('classic_avada_ci_before_lock','mcp',$id);
             $before=self::capture($id,true);
             if(!hash_equals($proof['snapshot'],self::fingerprint($before))){throw new RuntimeException('stale_snapshot');}
-            $p=self::proposal($before,$proof['operation']);
+            $p=self::locked_proposal($kind,$before,$intent);
             if(!hash_equals($proof['after_hash'],$p['after_hash'])||
-                !ChangeReceipt::verify($proof['receipt'],self::KIND,$id,$proof['snapshot'],$p['after_hash'],[$proof['operation']])){
+                !ChangeReceipt::verify($proof['receipt'],$kind,$id,$proof['snapshot'],$p['after_hash'],$intent)){
                 throw new RuntimeException('proposal_changed');
             }
             clean_post_cache($id);
             self::scope($id);
             $post=get_post($id);
             $keep=wp_revisions_to_keep($post);
-            if(!wp_revisions_enabled($post)||($keep>=0&&$keep<=count($before['revisions']))){
+            $revision=$kind===self::EDIT?self::baseline_revision($before):null;
+            $seed=$kind===self::EDIT&&$revision===null;
+            // Do not spend the final revision slot on an edit that could
+            // never be reverted without pruning existing history.
+            $needed=count($before['revisions'])+($seed?2:1)+($kind===self::EDIT?1:0);
+            if(!wp_revisions_enabled($post)||$needed>32||($keep>=0&&$keep<$needed)){
                 throw new RuntimeException('revision_retention_insufficient');
+            }
+            if($kind===self::EDIT&&(int)$before['version']['option_value']>=999999998){
+                throw new RuntimeException('insufficient_version_space_for_revert');
             }
             if(self::capture($id,true)!==$before||$post->post_content!==$before['post']['post_content']){
                 throw new RuntimeException('state_changed_before_save');
             }
 
             do_action('classic_avada_ci_after_validation','mcp',$id);
+            $preUpdate=$before;
+            if($seed){
+                // wp_update_post normally saves the NEW content as a revision.
+                // On a brand-new fixture we first need the exact old bytes.
+                // Keep the original capture intact for the rollback comparison.
+                $attempted=true;
+                $added=wp_save_post_revision($id);
+                $preUpdate=self::capture($id,true);
+                $revision=self::baseline_revision($preUpdate);
+                if(!is_int($added)||$revision!==$added||$preUpdate['post']!==$before['post']){
+                    throw new RuntimeException('baseline_revision_unverified');
+                }
+                self::verify_update($before,$preUpdate,$before['post']['post_content']);
+            }
             $guard_seen=false;
             $guard=static function($data,$postarr,$original,$update)use($id,$p,$before,&$guard_seen){
                 // Do not intercept the native revision insert or unrelated
@@ -273,8 +432,9 @@ final class LocalDraftEditExperiment {
             }finally{remove_filter('wp_insert_post_data',$guard,PHP_INT_MAX);}
             if(is_wp_error($updated)||(int)$updated!==$id||!$guard_seen){throw new RuntimeException('native_update_failed');}
             $after=self::capture($id,true);
-            self::verify_update($before,$after,$p['source']);
+            self::verify_update($preUpdate,$after,$p['source']);
             $after=self::advance_version($id,$after,false);
+            $revert=$kind===self::EDIT?self::undo_proof($after,$revision,$intent['source_hash']):null;
             // A lost savepoint is evidence that a hook changed the
             // transaction boundary; never call that a verified commit.
             self::query('RELEASE SAVEPOINT classic_avada_ci_edit');
@@ -284,8 +444,11 @@ final class LocalDraftEditExperiment {
             if(self::capture($id)!==$after||get_post($id)->post_content!==$p['source']){
                 return ['status'=>'needs_review','reason'=>'post_commit_verification_failed'];
             }
-            return ['status'=>'updated','source_hash'=>$p['after_hash'],'revision_count'=>count($after['revisions']),
-                'selected_storage_verified'=>true,'semantic_equivalence_verified'=>false,'version'=>(int)$after['version']['option_value']];
+            $result=['status'=>$kind===self::REVERT?'reverted':'updated','source_hash'=>$p['after_hash'],
+                'revision_count'=>count($after['revisions']),'selected_storage_verified'=>true,
+                'semantic_equivalence_verified'=>false,'version'=>(int)$after['version']['option_value']];
+            if($revert!==null){$result['revert_proof']=$revert;}
+            return $result;
         }catch(\Throwable $e){
             $reason=$e instanceof RuntimeException&&preg_match('/^[a-z_]{1,80}$/D',$e->getMessage())?$e->getMessage():'experiment_interrupted';
             if($started){

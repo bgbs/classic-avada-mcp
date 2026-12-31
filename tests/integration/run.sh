@@ -65,6 +65,7 @@ MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/
 edit_fixture="$GITHUB_WORKSPACE/tests/integration/existing-draft-edit.php"
 export MCP_CI_EDIT_ID="$(MCP_CI_EDIT_MODE=setup wp --path="$root" eval-file "$edit_fixture")"
 MCP_CI_EDIT_MODE=checks wp --path="$root" eval-file "$edit_fixture"
+wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/structural-draft-edit.php"
 umask 077
 export MCP_CI_EDIT_PROOF="$RUNNER_TEMP/ci-existing-edit-proof.json"
 MCP_CI_EDIT_MODE=race_preview wp --path="$root" eval-file "$edit_fixture" > "$MCP_CI_EDIT_PROOF"
