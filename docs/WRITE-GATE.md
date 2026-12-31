@@ -88,3 +88,8 @@ The [native save-route inventory](AVADA-SAVE-ROUTES.md) records the reviewed ven
 ## Complete acknowledgment and real synthetic browser checkpoint
 
 The [Avada save-route notes](AVADA-SAVE-ROUTES.md) document the complete fixture metadata acknowledgment, signed unique per-load identity, operation correlation, combined Heartbeat handling, dirty-state tracking and real Chromium synthetic form checks. This is a repository-only protocol and browser fixture, excluded from packages. Do not install on hosted staging or declare licensed callback coverage from synthetic browser success. Existing-page writes remain closed until a separately scoped licensed adapter and browser verification, complete runtime save-hook and route inventory, and durable recovery/caching requirements are satisfied.
+
+
+## Local work recovery regression checkpoint
+
+The browser fixture must retain over-limit work independently of the server submission limit and protect navigation on an unverified save outcome even after local undo. The scoped correction and regressions are documented in AVADA-SAVE-ROUTES.md. Existing-page writes remain undistributed. Proceed with the [licensed editor integration handoff](LICENSED-EDITOR-INTEGRATION.md) on a separate disposable licensed environment only; do not use the hosted fixture as the integration workspace.

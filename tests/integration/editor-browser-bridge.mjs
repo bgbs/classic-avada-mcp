@@ -5,7 +5,7 @@ import { BuilderTransition } from "./editor-transition-client.js";
 
 const byId = (id) => document.getElementById(id);
 const ui = Object.fromEntries(["status", "dirty", "content", "template", "layout", "save",
-  "transition", "heartbeat", "combined", "review", "reconcile", "export", "exported", "review-data"]
+  "transition", "heartbeat", "combined", "review", "reconcile", "export", "exported", "review-data", "submission-warning", "export-recovery", "recovery-data"]
   .map((id) => [id, byId(id)]));
 const conflictMessage = "This page has changed since you opened it. Your changes have not been saved. Reload the page to review the latest version before continuing.";
 let model = null, loaded = null, reviewLoad = null, busy = false;
@@ -55,18 +55,26 @@ function render(message) {
   status.dirty = String(!!model?.dirty);
   status.blocked = String(!!model?.blocked);
   status.pending = String(busy || !!model?.pendingRequest);
+  status.unresolved = String(!!model?.unresolvedOutcome);
+  status.submittable = String(!!model?.canSubmit && !busy);
   if (model) {
     status.version = String(model.originalToken.version);
     status.session = model.originalToken.session_id;
   }
-  ui.dirty.textContent = model?.dirty ? "Unsaved changes" : "No unacknowledged changes";
+  ui.dirty.textContent = model?.unresolvedOutcome
+    ? "Save outcome unresolved — review required."
+    : model?.dirty ? "Unsaved changes" : "No unacknowledged changes";
+  ui["submission-warning"].textContent = model?.submissionError
+    ? model.submissionError + " Local work is retained and can be exported."
+    : "";
   for (const button of [ui.save, ui.transition, ui.combined]) {
-    button.disabled = !model || busy || model.blocked;
+    button.disabled = busy || !model?.canSubmit;
   }
   ui.heartbeat.disabled = !model || busy;
   ui.review.disabled = !model || busy || !model.blocked;
   ui.reconcile.disabled = !model || busy || !reviewLoad;
   ui.export.disabled = !model;
+  ui['export-recovery'].disabled = !model;
 }
 function refused(data) {
   if (data?.status === "conflict") return conflictMessage;
@@ -81,6 +89,7 @@ async function save(mode) {
   let request;
   try {
     sync();
+    if (!model.canSubmit) { render(); return; }
     busy = true;
     render("Saving...");
     request = await model.begin(mode);
@@ -116,8 +125,13 @@ async function save(mode) {
 }
 async function heartbeat(combined) {
   if (!model || busy) return;
+  let submittedForm = null;
   try {
     sync();
+    // The same local submission policy applies to every body-writing route.
+    // Lock-only renewal does not submit content and remains available.
+    if (combined && !model.canSubmit) { render(); return; }
+    if (combined) submittedForm = JSON.parse(model.exportWork());
     busy = true;
     render("Checking editor lock...");
     const token = model.originalToken;
@@ -127,16 +141,16 @@ async function heartbeat(combined) {
       "data[wp-refresh-post-lock][post_id]": token.page_id };
     if (combined) {
       fields["data[wp_autosave][post_id]"] = token.page_id;
-      fields["data[wp_autosave][content]"] = model.work.content;
+      fields["data[wp_autosave][content]"] = submittedForm.content;
     }
     const { status, data } = await ajax(fields);
     sync();
-    model.heartbeat(status, data, combined);
+    model.heartbeat(status, data, combined, submittedForm);
     render(data?.status === "conflict" ? conflictMessage :
       combined ? "Combined Heartbeat returned. Original snapshot and local work retained; review before a parent save." :
       data?.status === "lock_refreshed" ? "Lock refreshed; original snapshot unchanged." : refused(data));
   } catch {
-    model.heartbeat(0, null, combined);
+    model.heartbeat(0, null, combined, submittedForm);
     render("Heartbeat interrupted. Your original snapshot and local work are retained.");
   } finally { busy = false; render(); }
 }
@@ -181,14 +195,24 @@ ui.export.addEventListener("click", () => {
   sync();
   ui.exported.value = model.exportWork();
 });
+ui["export-recovery"].addEventListener("click", () => {
+  sync();
+  ui["recovery-data"].value = model.exportRecovery();
+});
 byId("editor").addEventListener("submit", (event) => event.preventDefault());
 window.addEventListener("beforeunload", (event) => {
-  // No delayed global reset. Even after a successful save, an input event
-  // can establish new dirty work and block an attempted page navigation.
-  if (model && (model.dirty || model.pendingRequest || busy)) {
-    event.preventDefault();
-    event.returnValue = "";
+  // Check the actual controls again, not just the last input event.
+  // Unresolved outcomes protect navigation independently of dirty equality.
+  if (!model) return;
+  try {
+    sync();
+    if (!model.navigationProtected && !busy) return;
+  } catch {
+    // If the current form cannot be captured, do not silently assume it
+    // is safe to leave. Real vendor adapters must preserve its full model.
   }
+  event.preventDefault();
+  event.returnValue = "";
 });
 render();
 try {

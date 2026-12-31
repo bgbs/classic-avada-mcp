@@ -97,6 +97,48 @@ with sync_playwright() as p:
         wait_ready(page)
         return page
 
+    # Both exact byte boundary and one-byte-over work must remain local,
+    # including multibyte text. Invalid size must never start a request.
+    oversized = tab()
+    original = oversized.locator("#content").input_value()
+    baseline = state()
+    for content in ("x" * 131072, "é" * 65536):
+        oversized.locator("#content").fill(content)
+        expect(oversized.locator("#status")).to_have_attribute("data-dirty", "true")
+        expect(oversized.locator("#save")).to_be_enabled()
+        assert export(oversized)["content"] == content
+        too_large = content + "x"
+        oversized.locator("#content").fill(too_large)
+        expect(oversized.locator("#status")).to_have_attribute("data-dirty", "true")
+        expect(oversized.locator("#status")).to_have_attribute("data-unresolved", "false")
+        expect(oversized.locator("#submission-warning")).to_contain_text("131,072 UTF-8 byte")
+        for button in ("#save", "#transition", "#combined"):
+            expect(oversized.locator(button)).to_be_disabled()
+        assert export(oversized)["content"] == too_large
+        assert state() == baseline
+        warnings = []
+        def reject_navigation(dialog):
+            warnings.append(dialog.type)
+            dialog.dismiss()
+        oversized.on("dialog", reject_navigation)
+        oversized.locator("#leave").click(no_wait_after=True)
+        oversized.wait_for_timeout(300)
+        assert "beforeunload" in warnings and oversized.url == FIXTURE + "index.html"
+        assert export(oversized)["content"] == too_large
+        oversized.remove_listener("dialog", reject_navigation)
+        oversized.locator("#content").fill(original)
+        expect(oversized.locator("#status")).to_have_attribute("data-dirty", "false")
+        expect(oversized.locator("#save")).to_be_enabled()
+        assert state() == baseline
+    # Direct 131073-byte paste into a clean editor is the original report.
+    oversized.locator("#content").fill("é" * 65536 + "x")
+    expect(oversized.locator("#status")).to_have_attribute("data-dirty", "true")
+    expect(oversized.locator("#save")).to_be_disabled()
+    assert export(oversized)["content"] == "é" * 65536 + "x"
+    oversized.locator("#content").fill(original)
+    oversized.close()
+    print("Real Chromium: exact 131072-byte and oversized 131073-byte ASCII/UTF-8 work retained, exportable, locally refused and navigation-protected.")
+
     second, stale = tab(), tab()
     assert len({status_attr(page, "session") for page in (first, second, stale)}) == 3
     assert len({status_attr(page, "version") for page in (first, second, stale)}) == 1
@@ -228,6 +270,72 @@ with sync_playwright() as p:
     assert recovered["latest"]["content"] == lost_body and recovered["unsaved"]["content"] == lost_body
     assert state() == stored
     print("Real Chromium: lost response after verified server commit retained local work and blocked replay until review.")
+
+    # Undo to the original while the save is pending, then lose its
+    # response. Exercise both a request that never commits and a real
+    # commit with a lost response. The apparent clean state must not
+    # authorize navigation or discard the submitted form.
+    for committed in (False, True):
+        undone = tab()
+        original = undone.locator("#content").input_value()
+        original_form = export(undone)
+        submitted_body = set_heading(undone, "Undo during " + ("committed" if committed else "uncommitted") + " save")
+        submitted_form = export(undone)
+        baseline = state()
+        def undo_and_lose(route):
+            fields = action_params(route.request)
+            if fields.get("action") != "fusion_app_save_post_content":
+                return route.continue_()
+            assert fields["post_content"] == submitted_body
+            if committed:
+                response = route.fetch()
+                assert response.status == 200 and response.json()["compound_verified"] is True
+            # Real DOM input while fetch is still in flight.
+            undone.locator("#content").fill(original)
+            route.abort("failed")
+        undone.route(AJAX, undo_and_lose)
+        undone.locator("#save").click()
+        blocked(undone)
+        expect(undone.locator("#status")).to_have_attribute("data-dirty", "false")
+        expect(undone.locator("#status")).to_have_attribute("data-unresolved", "true")
+        expect(undone.locator("#dirty")).to_contain_text("Save outcome unresolved")
+        assert export(undone) == original_form
+        undone.locator("#export-recovery").click()
+        recovery = json.loads(undone.locator("#recovery-data").input_value())
+        assert recovery == {"current": original_form, "unresolvedOutcome": True,
+                            "submittedWithoutVerifiedOutcome": submitted_form}
+        stored = state()
+        if committed:
+            assert stored["version"] == baseline["version"] + 1 and stored["content"] == submitted_body
+        else:
+            assert stored == baseline
+        warnings = []
+        def dismiss_unresolved(dialog):
+            warnings.append(dialog.type)
+            dialog.dismiss()
+        undone.on("dialog", dismiss_unresolved)
+        undone.locator("#leave").click(no_wait_after=True)
+        undone.wait_for_timeout(300)
+        assert "beforeunload" in warnings and undone.url == FIXTURE + "index.html"
+        assert state() == stored
+        undone.remove_listener("dialog", dismiss_unresolved)
+        undone.unroute(AJAX, undo_and_lose)
+        comparison = review(undone)
+        assert comparison["latest"]["content"] == stored["content"]
+        assert comparison["unsaved"] == original_form
+        assert comparison["submittedWithoutVerifiedOutcome"] == submitted_form
+        assert status_attr(undone, "unresolved") == "true"
+        undone.locator("#reconcile").click()
+        expect(undone.locator("#status")).to_have_attribute("data-unresolved", "false")
+        expect(undone.locator("#status")).to_have_attribute("data-dirty", "true" if committed else "false")
+        expect(undone.locator("#save")).to_be_enabled()
+        assert state() == stored
+        if committed:
+            # Select the now-reviewed stored text rather than leaving a
+            # deliberately dirty tab behind in the disposable fixture.
+            undone.locator("#content").fill(stored["content"])
+        undone.close()
+    print("Real Chromium: undo to original with lost response warns despite clean equality, preserves both forms, and requires reconciliation with actual stored result.")
 
     # A current combined Heartbeat may save the parent but cannot issue a
     # refreshed token or acknowledge the unsaved template/options form.

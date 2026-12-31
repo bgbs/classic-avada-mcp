@@ -97,6 +97,7 @@ assert.deepEqual(JSON.parse(interrupted.exportWork()), form);
 await assert.rejects(interrupted.transitionRequest());
 assert.deepEqual(interrupted.reloadForReview(latest), {
   latest: { content: latest.content, ...latest.metadata }, unsaved: form,
+  unresolvedOutcome: true, submittedWithoutVerifiedOutcome: form,
 });
 interrupted.reconcile({ ...form, content: "Explicitly reconciled" });
 const next = await interrupted.transitionRequest();
@@ -123,4 +124,90 @@ combined.heartbeat(200, { status: "saved", parent_updated: true, version: 8,
 assert.equal(combined.blocked, true);
 assert.equal(combined.dirty, true);
 assert.deepEqual(combined.originalToken, old.token);
+// Local preservation and network validation are deliberately independent.
+const cleanForm = { content: old.content, ...old.metadata };
+for (const limit of ["x".repeat(131072), "é".repeat(65536)]) {
+  const local = new BuilderTransition(old);
+  const exact = { ...cleanForm, content: limit };
+  local.setWork(exact);
+  assert.equal(local.dirty, true);
+  assert.equal(local.canSubmit, true);
+  assert.equal(local.navigationProtected, true);
+  const boundary = await local.saveRequest();
+  assert.equal(boundary.form.content, limit);
+  local.interrupted(boundary.request_id);
+  local.reloadForReview(latest);
+  const oversized = { ...exact, content: limit + "x" };
+  local.reconcile(oversized);
+  assert.equal(local.canSubmit, false);
+  assert.match(local.submissionError, /131,072 UTF-8 byte/);
+  assert.deepEqual(JSON.parse(local.exportWork()), oversized);
+  assert.equal(local.navigationProtected, true);
+  assert.equal(local.unresolvedOutcome, false);
+  await assert.rejects(local.saveRequest(), /131,072 UTF-8 byte/);
+  assert.equal(local.pendingRequest, false);
+  assert.equal(local.blocked, false);
+  local.setWork({ content: latest.content, ...latest.metadata });
+  assert.equal(local.dirty, false);
+  assert.equal(local.canSubmit, true);
+  assert.equal(local.navigationProtected, false);
+}
+const overClean = new BuilderTransition(old);
+overClean.setWork({ ...cleanForm, content: "é".repeat(65536) + "x" });
+assert.equal(overClean.canSubmit, false);
+assert.equal(overClean.dirty, true);
+assert.equal(overClean.navigationProtected, true);
+assert.equal(JSON.parse(overClean.exportWork()).content, "é".repeat(65536) + "x");
+await assert.rejects(overClean.transitionRequest(), /131,072 UTF-8 byte/);
+assert.equal(overClean.blocked, false);
+assert.equal(overClean.unresolvedOutcome, false);
+const malformed = new BuilderTransition(old);
+malformed.setWork({ ...cleanForm, content: "\ud800" });
+assert.equal(JSON.parse(malformed.exportWork()).content, "\ud800");
+await assert.rejects(malformed.saveRequest(), /losslessly/);
+assert.equal(malformed.navigationProtected, true);
+const changedOptions = new BuilderTransition(old);
+changedOptions.setWork({ ...cleanForm, template: "not-reviewed" });
+assert.equal(changedOptions.dirty, true);
+assert.equal(changedOptions.canSubmit, false);
+assert.equal(JSON.parse(changedOptions.exportWork()).template, "not-reviewed");
+
+// User undo can make dirty equality false while a save outcome is unknown.
+for (const failure of ["lost", "409", "nested", "combined"]) {
+  const undone = open();
+  if (failure === "combined") {
+    const submitted = JSON.parse(undone.exportWork());
+    undone.setWork(cleanForm);
+    undone.heartbeat(0, null, true, submitted);
+  } else {
+    const req = await undone.saveRequest();
+    undone.setWork(cleanForm);
+    assert.equal(undone.dirty, false);
+    assert.equal(undone.navigationProtected, true); // pending
+    if (failure === "lost") undone.interrupted(req.request_id);
+    else undone.settle(req.request_id, failure === "409" ? 409 : 200, { status: "conflict" });
+  }
+  assert.equal(undone.dirty, false);
+  assert.equal(undone.blocked, true);
+  assert.equal(undone.unresolvedOutcome, true);
+  assert.equal(undone.navigationProtected, true);
+  assert.equal(undone.consumeNavigation(), false);
+  assert.deepEqual(JSON.parse(undone.exportRecovery()), {
+    current: cleanForm, unresolvedOutcome: true, submittedWithoutVerifiedOutcome: form,
+  });
+  const comparison = undone.reloadForReview(latest);
+  assert.deepEqual(comparison.unsaved, cleanForm);
+  assert.deepEqual(comparison.submittedWithoutVerifiedOutcome, form);
+  assert.equal(undone.navigationProtected, true); // reviewing alone is not reconciliation
+  undone.reconcile(cleanForm);
+  assert.equal(undone.unresolvedOutcome, false);
+  assert.equal(undone.dirty, true); // compared with newer persisted baseline
+  assert.equal(undone.navigationProtected, true);
+}
+const normalClean = open();
+const normalRequest = await normalClean.saveRequest();
+assert.equal(normalClean.settle(normalRequest.request_id, 200, success(normalRequest)), true);
+assert.equal(normalClean.blocked, true); // old proof needs reload, but outcome is known
+assert.equal(normalClean.navigationProtected, false);
+console.log("Local UTF-8 boundary preservation, submission refusal, undo-during-unknown-save, recovery export and independent navigation protection passed.");
 console.log("Verified compound acknowledgments bind complete metadata and unique session/operation IDs; dirty-state, late replies, failures and combined Heartbeat preserve work.");

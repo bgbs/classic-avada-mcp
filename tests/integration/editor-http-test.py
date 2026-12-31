@@ -385,4 +385,16 @@ assert opened()["metadata"] == value["metadata"]
 assert value["metadata"]["template"] == "default" and value["metadata"]["pageOptions"]["layout"] == "boxed"
 assert value["metadata_hash"] == metadata_hash(value["metadata"]) and value["session_id"] == fresh["token"]["session_id"]
 conflict(lambda: compound(fresh, body, transition=False))
+# Do not depend on the client for the server-bound content limit.
+fresh = opened()
+oversized = "é" * 65536 + "x"
+assert len(oversized.encode("utf-8")) == 131073
+for route in (
+    lambda: compound(fresh, oversized, transition=False),
+    lambda: compound(fresh, oversized),
+    lambda: heartbeat(fresh, oversized, combined=True),
+):
+    result = no_mutation(route, 403, "refused")
+    assert result["reason"] == "invalid_editor_submission"
+print("Oversized direct requests refused by server at compound and combined Heartbeat entry.")
 print("Fresh compound transition and Live Builder-shaped save verified content/template/Page Options and exactly one parent version per save.")

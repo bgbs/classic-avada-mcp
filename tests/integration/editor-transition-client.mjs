@@ -22,13 +22,38 @@ export function normalizeMetadata(value) {
   return { template: value.template, builderStatus: value.builderStatus,
     pageOptions: { layout: value.pageOptions.layout, unrelated_fixture: value.pageOptions.unrelated_fixture } };
 }
-export function normalizeForm(form) {
+export const MAX_SUBMISSION_BYTES = 131072;
+
+// Local capture does not enforce the server's size or value policy. Keep
+// every string in the reviewed fixture controls, including an unsupported
+// selection, for dirty tracking, review and export. The licensed editor's
+// broader model still requires a separately reviewed lossless capture.
+export function captureLocalForm(form) {
   if (!exactKeys(form, ["content", "template", "builderStatus", "pageOptions"]) ||
-      typeof form.content !== "string" || new TextEncoder().encode(form.content).length > 131072) {
-    throw Error("Unsupported or incomplete fixture form");
+      !exactKeys(form.pageOptions, ["layout", "unrelated_fixture"]) ||
+      ![form.content, form.template, form.builderStatus, form.pageOptions.layout,
+        form.pageOptions.unrelated_fixture].every((value) => typeof value === "string")) {
+    throw Error("Incomplete local fixture form");
   }
-  return { content: form.content, ...normalizeMetadata({
-    template: form.template, builderStatus: form.builderStatus, pageOptions: form.pageOptions,
+  return { content: form.content, template: form.template, builderStatus: form.builderStatus,
+    pageOptions: { layout: form.pageOptions.layout, unrelated_fixture: form.pageOptions.unrelated_fixture } };
+}
+
+// Validate ONLY the immutable submission or verified loaded baseline.
+// A local limit failure never discards work or changes the editing token.
+export function normalizeForm(form) {
+  const local = captureLocalForm(form);
+  const bytes = new TextEncoder().encode(local.content);
+  if (bytes.length > MAX_SUBMISSION_BYTES) {
+    throw Error("Builder source exceeds the 131,072 UTF-8 byte submission limit.");
+  }
+  // TextEncoder substitutes replacement characters for unpaired surrogates.
+  // Refuse a lossy wire representation without changing the local string.
+  if (new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) !== local.content) {
+    throw Error("Builder source cannot be submitted losslessly as UTF-8.");
+  }
+  return { content: local.content, ...normalizeMetadata({
+    template: local.template, builderStatus: local.builderStatus, pageOptions: local.pageOptions,
   }) };
 }
 export function metadataOf(form) {
@@ -70,13 +95,21 @@ export class BuilderTransition {
     this.pending = null;
     this.latest = null;
     this.blocked = false;
+    this.unresolvedOutcome = false;
+    this.unresolvedSubmission = null;
     this.localRevision = 0;
     this.navigationRevision = null;
   }
   get dirty() { return !same(this.work, this.acknowledged); }
+  get submissionError() {
+    try { normalizeForm(this.work); return null; }
+    catch (error) { return error.message; }
+  }
+  get canSubmit() { return !this.blocked && !this.pending && this.submissionError === null; }
+  get navigationProtected() { return this.dirty || this.pendingRequest || this.unresolvedOutcome; }
   get navigationAllowed() {
     return this.navigationRevision !== null && this.navigationRevision === this.localRevision &&
-      !this.pending && !this.dirty;
+      !this.navigationProtected;
   }
   get pendingRequest() { return this.pending !== null; }
   get originalToken() { return clone(this.active.token); }
@@ -84,7 +117,7 @@ export class BuilderTransition {
   setWork(form) {
     // Editing and preserving local work are still permitted during a conflict
     // or save. Only new persistence requests are frozen.
-    const next = normalizeForm(form);
+    const next = captureLocalForm(form);
     if (!same(next, this.work)) {
       this.work = next;
       this.localRevision++;
@@ -97,7 +130,7 @@ export class BuilderTransition {
       throw Error("Load and reconcile before another submission");
     }
     const token = this.originalToken;
-    const work = clone(this.work);
+    const work = normalizeForm(this.work);
     const requestId = globalThis.crypto.randomUUID().replace(/-/g, "");
     const pending = { id: requestId, token, mode, work, localRevision: this.localRevision };
     this.pending = pending;
@@ -145,7 +178,10 @@ export class BuilderTransition {
       accepted = false;
     }
     this.blocked = true; // The old original token is never silently refreshed.
-    if (!accepted) return false;
+    if (!accepted) {
+      this.markUnresolved(p.work);
+      return false;
+    }
     // Advance ONLY the acknowledged form. Retain the latest working copy,
     // including edits entered during or after saving. There is no timer that
     // can reset the dirty flag; it is derived from exact form equality.
@@ -156,14 +192,21 @@ export class BuilderTransition {
     return true;
   }
 
+  markUnresolved(submittedForm) {
+    this.unresolvedOutcome = true;
+    this.unresolvedSubmission = clone(submittedForm);
+    this.blocked = true;
+    this.latest = null;
+    this.navigationRevision = null;
+  }
   interrupted(requestId) {
     if (!this.pending || this.pending.id !== requestId) return false;
+    const submitted = this.pending.work;
     this.pending = null;
-    this.navigationRevision = null;
-    this.blocked = true;
+    this.markUnresolved(submitted);
     return true;
   }
-  heartbeat(httpStatus, response, combined = false) {
+  heartbeat(httpStatus, response, combined = false, submittedForm = null) {
     // No new token is ever consumed from heartbeat, including combined
     // parent autosave. Only isolated autosaves may preserve the baseline.
     const lockOnly = !combined && httpStatus === 200 && response?.status === "lock_refreshed";
@@ -171,8 +214,14 @@ export class BuilderTransition {
       response?.status === "revision_only" && response.parent_updated === false &&
       response.version === this.active.token.version;
     if (!lockOnly && !revisionOnly) {
-      this.blocked = true;
-      this.navigationRevision = null;
+      if (combined) {
+        // The parent might have changed even when the user has undone all
+        // local edits. Revision-only success is the sole exception.
+        this.markUnresolved(submittedForm ?? this.work);
+      } else {
+        this.blocked = true;
+        this.navigationRevision = null;
+      }
     }
   }
   consumeNavigation() {
@@ -184,6 +233,13 @@ export class BuilderTransition {
     // Explicit local export. No nonce, receipt, session identifier or secret.
     return JSON.stringify(this.work);
   }
+  exportRecovery() {
+    // A separate explicit export keeps BOTH forms if the user edited or
+    // undid the submitted copy during an ambiguous save. Never export proof
+    // tokens, nonces, cookies, or any credential.
+    return JSON.stringify({ current: this.work, unresolvedOutcome: this.unresolvedOutcome,
+      submittedWithoutVerifiedOutcome: this.unresolvedSubmission });
+  }
   reloadForReview(opened) {
     if (!this.blocked || this.pending) throw Error("Wait for the operation or mark interrupted");
     const latest = loadedState(opened);
@@ -192,17 +248,21 @@ export class BuilderTransition {
       throw Error("Fresh load must match this page and have a new session");
     }
     this.latest = latest;
-    return clone({ latest: latest.form, unsaved: this.work });
+    return clone({ latest: latest.form, unsaved: this.work,
+      unresolvedOutcome: this.unresolvedOutcome,
+      submittedWithoutVerifiedOutcome: this.unresolvedSubmission });
   }
   reconcile(form) {
     if (!this.blocked || this.pending || !this.latest) throw Error("Load current form before reconciliation");
-    const next = normalizeForm(form);
+    const next = captureLocalForm(form);
     this.active = this.latest;
     this.acknowledged = clone(this.latest.form);
     this.latest = null;
     this.work = next;
     this.localRevision++;
     this.navigationRevision = null;
+    this.unresolvedOutcome = false;
+    this.unresolvedSubmission = null;
     this.blocked = false;
   }
 }
