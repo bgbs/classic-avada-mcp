@@ -52,6 +52,11 @@ jobs:
         run: |
           node tests/integration/editor-conflict-client-test.mjs
           node tests/integration/editor-transition-client-test.mjs
+      - name: Check isolated licensed adapter contracts without commercial dependencies
+        run: |
+          php tests/licensed/guard.php
+          node --check lab/licensed/adapter.js
+          node --check tests/licensed/draft-client.cjs
       - name: Test local-only draft writer scope
         run: |
           for mode in unset local production staging hosted multisite wrong_site wrong_url anonymous other_admin editor no_create; do

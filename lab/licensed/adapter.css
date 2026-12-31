@@ -1,0 +1,36 @@
+#ca-lab {
+  position: fixed;
+  bottom: 12px;
+  right: 12px;
+  z-index: 2147483646;
+  width: min(360px, 90vw);
+  box-sizing: border-box;
+  padding: 12px;
+  border: 1px solid #c3c4c7;
+  border-left: 4px solid #2271b1;
+  border-radius: 5px;
+  background: white;
+  color: #1d2327;
+  box-shadow: 0 4px 16px #0002;
+  font: 13px/1.45 system-ui,sans-serif;
+  text-align: left;
+}
+body:has(.fusion-builder-modal-save) #ca-lab { right: auto; left: 12px; }
+#ca-lab[data-dirty=true] { border-left-color: #996800; }
+#ca-lab[data-unresolved=true] { border-left-color: #b32d2e; }
+#ca-lab #ca-status { display: block; margin: 4px 0 8px; }
+#ca-lab div { display: flex; gap: 6px; flex-wrap: wrap; }
+#ca-lab button {
+  padding: 4px 8px;
+  border: 1px solid #2271b1;
+  background: #fff;
+  color: #135e96;
+  border-radius: 3px;
+  font: inherit;
+  cursor: pointer;
+}
+#ca-lab #ca-save { background: #2271b1; color: white; }
+#ca-lab button:disabled { opacity: 0.5; cursor: default; }
+#ca-lab button:focus-visible { outline: 2px solid #135e96; outline-offset: 2px; }
+#ca-lab #ca-copy { width: 100%; height: 150px; margin-top: 8px; font: 12px/1.4 monospace; }
+#ca-lab #ca-copy[hidden] { display: none; }
