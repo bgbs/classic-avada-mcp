@@ -22,6 +22,8 @@ integration_check(is_wp_error($context->execute([])), 'Editor ability execution 
 wp_set_current_user(get_user_by('login', 'ci-admin')->ID);
 $result = $context->execute([]);
 integration_check(!is_wp_error($result) && is_array($result), 'Admin ability execution failed.');
+$header = get_file_data(AVADA_MCP_FILE, ['version' => 'Version']);
+integration_check($header['version'] !== '' && $header['version'] === $result['mcp_version'], 'Packaged plugin and context versions differ.');
 integration_check($result['abilities_available'] && $result['adapter_available'], 'Missing real API or adapter.');
 integration_check(!$result['theme']['active'] && !$result['builder']['installed'] && !$result['core']['installed'], 'Non-Avada environment must be reported accurately.');
 integration_check(!$result['write_tools_enabled'] && !$result['compatibility_verified'], 'Preview should never claim certified compatibility or write access.');

@@ -1,130 +1,53 @@
 # Classic Avada MCP
 
-> **Development branch: 0.4.0-alpha.9.** This experimental preview uses the official WordPress MCP Adapter and 27 read-only discovery, preview and revalidation abilities. The original standalone endpoint and legacy write tools are disabled. The experimental writer is closed by default: opt-in disposable local testing or a short-lived, operator-approved exact-plan staging grant only. No hosted grant is configured. See [staging draft gate](docs/STAGING-DRAFT-GRANT.md) and [local draft writer](docs/LOCAL-DRAFT-WRITER.md). Do not install on production. See [licensed staging setup](docs/STAGING.md), [development notes](docs/DEVELOPMENT.md) and [roadmap](docs/ROADMAP.md).
+**0.4.0-beta.1 · Disposable development sites only**
 
-## Upstream v0.3.0 documentation (historical; not applicable to this alpha)
+Classic Avada MCP connects an MCP client to WordPress through the official WordPress MCP Adapter. The standard plugin exposes **27 read-only tools by default**. You can inspect the installed Builder registry, preview targeted changes and verify signed plans before deciding whether to proceed.
 
-Exposes [Avada](https://avada.com/) / Fusion Builder element functionality as
-[Model Context Protocol](https://modelcontextprotocol.io/) tools, so an AI agent
-can build WordPress pages with the builder.
+The beta ZIP excludes the existing-draft writer, licensed editor adapter, legacy REST server, media import tools, tests and commercial source. Installing it does not authorize edits to existing pages, publication or site-wide settings changes.
 
-It is a self-contained WordPress plugin that serves an MCP server over a single
-REST endpoint using the **Streamable HTTP** transport (JSON-response variant —
-no SSE, no separate Node process).
+## What you can try
 
-## How it works
+| Task | Starting tools | Limits |
+| --- | --- | --- |
+| Check dependencies | `classic-avada-get-context` | Reports detected versions and registry diagnostics. Version detection alone does not establish compatibility. |
+| Discover elements | `classic-avada-list-elements`, `classic-avada-get-element-schema`, `classic-avada-get-element-schemas` | Schemas expose supported controls and hints. A missing registry or omitted parameter needs review. |
+| Preview a page edit | `classic-avada-inspect-page`, `classic-avada-preview-page` | Uses the original document hash and byte offsets. Supported Title and Text Block operations include insert, replace, update, move, duplicate and remove. Styled elements and ambiguous markup have stricter limits. |
+| Review design and metadata | `classic-avada-get-global-design`, `classic-avada-get-page-options`, `classic-avada-list-builder-families` | Selected settings, layouts, menus and specialized objects are inspectable. Available previews do not save settings or prove rendered output. |
+| Plan a new draft | `classic-avada-preview-draft-page`, `classic-avada-verify-draft-plan` | Bounded native Flex layouts with columns, headings and Text Blocks. A signed preview does not grant permission to write. |
 
-Fusion Builder stores pages as nested shortcodes in `post_content`, and every
-element self-describes via `fusion_builder_map()` (124 elements / ~3,000 params on
-a stock Avada install). This plugin reads that live element registry and turns it
-into MCP tool schemas, then writes pages back as shortcodes.
+Use the MCP client's tool list for the full inventory. The server requires a logged-in WordPress user with `manage_options`. Individual tools can require additional page or Builder capabilities.
 
-```
-AI agent ──Streamable HTTP (JSON-RPC 2.0)──▶  POST /wp-json/avada-mcp/v1/rpc
-                                                ├─ tools/list  ← Fusion element registry
-                                                └─ tools/call  → post_content (shortcodes)
-```
+## Install on an isolated site
 
-## Requirements
+1. Prepare a disposable single-site WordPress installation with WordPress 6.9 or later and PHP 8.1 or later. For the licensed editor workflow, install your own Avada Classic theme, Avada Builder and Avada Core. The observed reference versions are 7.17.3, 3.17.3 and 5.17.3 respectively.
+2. Install and activate the [official WordPress MCP Adapter](https://github.com/WordPress/mcp-adapter). Integration CI uses v0.7.4. The beta includes its own PHP class loader and needs no Composer installation at runtime.
+3. Download the **classic-avada-mcp-plugin** artifact from the intended Foundation checks run. Extract the artifact once. Verify the enclosed ZIP using the accompanying SHA-256 file. In WordPress, open **Plugins → Add Plugin → Upload Plugin**, select **classic-avada-mcp-0.4.0-beta.1.zip** and activate it. The outer GitHub artifact is only a download container.
+4. Connect your MCP client to the dedicated endpoint `/wp-json/mcp/classic-avada` at the WordPress site origin. For plain permalinks use `/?rest_route=/mcp/classic-avada`. Use WordPress authentication appropriate for your client, such as an Application Password over HTTPS. Keep credentials out of URLs, prompts, logs and source control.
+5. Initialize the session and call `tools/list`. With the default configuration expect 27 tools, all read-only. Call `classic-avada-get-context` with `{}`. Check the actual versions, active dependencies, `write_tools_enabled: false` and `draft_write_scope: closed` before testing previews. Stop and inspect the site's configuration if an unexpected write tool appears.
 
-- WordPress 6.0+
-- PHP 7.4+
-- Avada theme with Fusion Builder + Fusion Core active
+The old standalone `/wp-json/avada-mcp/v1/rpc` endpoint and its bearer token are disabled.
 
-## Install
+## Write boundaries and licensed editor work
 
-```bash
-composer install   # generates the PSR-4 autoloader
-```
+The standard ZIP retains one **default-closed** experiment for creating a new unpublished page. A separately configured [local disposable scope](https://github.com/bgbs/classic-avada-mcp/blob/development/avada-7.17.2/docs/LOCAL-DRAFT-WRITER.md) or [single-plan staging grant](https://github.com/bgbs/classic-avada-mcp/blob/development/avada-7.17.2/docs/STAGING-DRAFT-GRANT.md) can expose that additional tool. It requires a designated administrator, a verified plan and explicit confirmation. Leave both scopes unset during ordinary preview work. There is no unrestricted write switch. If the outcome of a save is uncertain, inspect stored state before doing anything else.
 
-Then activate the plugin in WordPress (or `wp plugin activate avada-mcp`).
+Existing-draft editing and browser recovery are separate, repository-only experiments. The [licensed editor integration plan](https://github.com/bgbs/classic-avada-mcp/blob/development/avada-7.17.2/docs/LICENSED-EDITOR-INTEGRATION.md) describes the isolation and acceptance criteria. The [native runtime report](https://github.com/bgbs/classic-avada-mcp/blob/development/avada-7.17.2/docs/testing/LICENSED-EDITOR-RUNTIME.md) documents observed editor behavior, including metadata migration on opening a page, parent saves during Preview and delayed clearing of unsaved-change flags. Do not rely on native editor navigation as proof of a successful save.
 
-## Authentication
+## Build and check a checkout
 
-On activation an auth token is generated and stored in the `avada_mcp_token`
-option. Retrieve it with:
+Run these commands from the repository root with PHP and Python 3 available.
 
-```bash
-wp option get avada_mcp_token
+```sh
+php tests/foundation.php
+php tests/structural.php
+python3 -I tools/package.py
+cd dist
+shasum -a 256 -c classic-avada-mcp-0.4.0-beta.1.zip.sha256
 ```
 
-Or pin your own in `wp-config.php`:
-
-```php
-define( 'AVADA_MCP_TOKEN', 'your-long-random-token' );
-```
-
-Send it as a bearer token:
-
-```
-Authorization: Bearer <token>
-```
-
-A logged-in administrator (`manage_options`) is also accepted, which is handy for
-local testing.
-
-## MCP client config
-
-```json
-{
-  "mcpServers": {
-    "avada": {
-      "type": "http",
-      "url": "http://localhost:8080/wp-json/avada-mcp/v1/rpc",
-      "headers": { "Authorization": "Bearer <token>" }
-    }
-  }
-}
-```
-
-## Tools
-
-| Tool | Purpose |
-|------|---------|
-| `list_elements` | List available elements (name, label, description, param count). |
-| `get_element_schema` | Full parameter schema for one element (types, defaults, options). |
-| `create_page` | Create a page from a JSON element tree, serialised to shortcodes. |
-| `update_page` | Update an existing page's title, status and/or content (replace or append). |
-| `list_pages` | List pages (id, title, status, builder flag, URLs) to discover ids. |
-| `get_page` | Read a page and return its content parsed back into the JSON element tree. |
-| `add_media` | Upload a file to the media library from a URL or server path; returns attachment id + URL. |
-| `list_media` | List media library items (id, title, URL, mime, date) with search/type filters. |
-
-> **Layout tip:** Avada containers are flex layouts, so each `fusion_builder_row`
-> becomes a flex *item*. Put **one** `fusion_builder_row` per container holding all
-> of that section's columns — multiple rows in one container render side-by-side
-> rather than stacked.
-
-### `create_page` / `update_page` tree shape
-
-```jsonc
-{
-  "title": "My landing page",
-  "status": "publish",
-  "tree": [
-    {
-      "element": "fusion_builder_container",
-      "params": { "background_color": "#0e1116" },
-      "children": [
-        {
-          "element": "fusion_builder_row",
-          "children": [
-            {
-              "element": "fusion_builder_column",
-              "params": { "type": "1_1" },
-              "children": [
-                { "element": "fusion_title", "content": "Hello world" },
-                { "element": "fusion_button", "params": { "link": "/contact" }, "content": "Get in touch" }
-              ]
-            }
-          ]
-        }
-      ]
-    }
-  ]
-}
-```
+The packaging script uses an explicit list of runtime files and verifies the archive before emitting it. The WordPress integration workflow builds and installs the same package format on disposable WordPress 6.9 and 7.2 sites. Public CI uses synthetic Avada fixtures. Licensed runtime verification runs separately.
 
 ## License
 
-MIT
+MIT. This project retains the upstream [avada-mcp](https://github.com/gerardaskes2/avada-mcp) attribution. See [LICENSE](LICENSE). Commercial Avada components are supplied separately under their own licenses.

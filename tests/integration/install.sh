@@ -10,8 +10,8 @@ wp --path="$root" config set WP_DEBUG_DISPLAY false --raw
 wp --path="$root" core install --url=http://127.0.0.1:8089 --title='Disposable MCP CI' --admin_user=ci-admin --admin_password=ci-local-only-admin --admin_email=admin@example.invalid --skip-email
 wp --path="$root" user create ci-editor editor@example.invalid --role=editor --user_pass=ci-local-only-editor
 wp --path="$root" plugin install https://github.com/WordPress/mcp-adapter/releases/download/v0.7.4/mcp-adapter.zip --activate
-mkdir -p "$root/wp-content/plugins/classic-avada-mcp"
-cp avada-mcp.php composer.json "$root/wp-content/plugins/classic-avada-mcp/"
-cp -R src "$root/wp-content/plugins/classic-avada-mcp/"
-wp --path="$root" plugin activate classic-avada-mcp
+# Exercise the exact allowlisted plugin tree that ships, without a checkout
+# autoloader or a legacy implementation silently satisfying dependencies.
+package="$(python3 -I tools/package.py --out "$RUNNER_TEMP")"
+wp --path="$root" plugin install "$package" --activate
 wp --path="$root" plugin list --fields=name,status,version

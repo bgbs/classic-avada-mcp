@@ -42,7 +42,7 @@ final class AbilityRegistrar {
     }
 
     public static function authorized(): bool {
-        // Conservative alpha policy; a narrower delegated role is a later milestone.
+        // Conservative administrator policy; a narrower delegated role is a later milestone.
         return is_user_logged_in() && current_user_can('manage_options');
     }
 
@@ -369,8 +369,8 @@ final class AbilityRegistrar {
             'mcp',
             'classic-avada',
             'Classic Avada MCP',
-            DraftWriteGate::available()?'Classic Avada discovery and explicitly scoped draft creation (experimental).':'Read-only Classic Avada discovery (development preview).',
-            defined('AVADA_MCP_VERSION') ? AVADA_MCP_VERSION : '0.4.0-alpha.9',
+            DraftWriteGate::available()?'Classic Avada discovery and explicitly scoped draft creation (experimental).':'Read-only Classic Avada discovery and previews.',
+            defined('AVADA_MCP_VERSION') ? AVADA_MCP_VERSION : 'development',
             [\WP\MCP\Transport\HttpTransport::class],
             \WP\MCP\Infrastructure\ErrorHandling\ErrorLogMcpErrorHandler::class,
             null,
