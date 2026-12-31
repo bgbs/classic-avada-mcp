@@ -177,6 +177,18 @@ for request in (
     status, value = request()
     assert status == 403 and value["status"] == "refused", (status, value)
     assert state() == baseline
+# A mixed-target combined payload must not execute even the matching
+# half. The other ID is a synthetic non-target, not another page write.
+baseline = state()
+status, value = send(admin, AJAX, form={
+    "action": "heartbeat", "_nonce": fresh["heartbeat_nonce"], "screen_id": "page",
+    "data[classic-avada-ci-nonce]": fresh["nonce"],
+    "data[classic-avada-ci-token]": json.dumps(fresh["token"]),
+    "data[wp-refresh-post-lock][post_id]": str(ID),
+    "data[wp_autosave][post_id]": str(ID + 100000),
+    "data[wp_autosave][content]": unsaved,
+})
+assert status == 403 and value["status"] == "refused" and state() == baseline
 print("Missing original editor proof refused at every covered HTTP entry.")
 
 # Client keeps unsaved text independently of server conflicts. A fresh

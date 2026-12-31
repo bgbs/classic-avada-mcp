@@ -205,6 +205,30 @@ with sync_playwright() as p:
     first.unroute(AJAX, nested)
     print("Real Chromium: cross-tab acknowledgment, 409, interruption, nested failure, post-ack edits and attempted navigation preserve work.")
 
+    # An interrupted response AFTER real commit is also ambiguous to the
+    # client. Retain work and require review instead of automatically replaying.
+    lost = tab()
+    lost_body = set_heading(lost, "Committed but response lost")
+    before_lost = state()
+    def lose_response(route):
+        if action_params(route.request).get("action") != "fusion_app_save_post_content":
+            return route.continue_()
+        committed = route.fetch()
+        assert committed.status == 200 and committed.json()["compound_verified"] is True
+        route.abort("failed")
+    lost.route(AJAX, lose_response)
+    lost.locator("#save").click()
+    blocked(lost)
+    stored = state()
+    assert stored["version"] == before_lost["version"] + 1 and stored["content"] == lost_body
+    assert export(lost)["content"] == lost_body and status_attr(lost, "dirty") == "true"
+    assert lost.locator("#save").is_disabled()
+    lost.unroute(AJAX, lose_response)
+    recovered = review(lost)
+    assert recovered["latest"]["content"] == lost_body and recovered["unsaved"]["content"] == lost_body
+    assert state() == stored
+    print("Real Chromium: lost response after verified server commit retained local work and blocked replay until review.")
+
     # A current combined Heartbeat may save the parent but cannot issue a
     # refreshed token or acknowledge the unsaved template/options form.
     combined = tab()

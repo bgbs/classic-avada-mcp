@@ -99,6 +99,10 @@ async function save(mode) {
     render(accepted ? "Verified save. Load latest before another save." : refused(result.data));
     if (accepted && mode === "live_transition" && model.consumeNavigation()) {
       // Fixed, same-origin synthetic destination; never a response URL.
+      // The correlated operation has settled. Do not let the pending-work
+      // beforeunload guard block this verified navigation itself.
+      busy = false;
+      render();
       window.location.assign("./live.html");
     }
   } catch {
