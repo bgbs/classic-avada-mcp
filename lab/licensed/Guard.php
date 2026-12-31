@@ -53,12 +53,24 @@ final class Guard {
         self::$transaction = false;
     }
 
-    public static function rollback(): void {
-        global $wpdb;
-        if (self::$transaction) {
-            $wpdb->query('ROLLBACK');
+    public static function rollback(): bool {
+        if (!self::$transaction) {
+            return !self::$committing;
+        }
+        try {
+            self::sql('ROLLBACK');
             self::$transaction = false;
             wp_cache_flush(); // This lab rejects persistent object caches.
+            if (self::$buffer && isset(self::$before)) {
+                // A successful ROLLBACK alone cannot establish what a hook
+                // already committed. Require a fresh check after dispatch.
+                $id = CLASSIC_AVADA_MCP_LICENSED_LAB;
+                return Edit::native_snapshot($id) === self::$before &&
+                    get_post($id)->post_content === self::$before['post']['post_content'];
+            }
+            return true;
+        } catch (Throwable $e) {
+            return false;
         }
     }
 
@@ -77,11 +89,11 @@ final class Guard {
     }
 
     private static function refuse(Throwable $e): never {
-        self::rollback();
+        $verified = self::rollback();
         $code = $e instanceof RuntimeException && preg_match('/^[a-z_]{2,60}$/D', $e->getMessage())
             ? $e->getMessage() : 'review_required';
-        if (self::$committing) {
-            self::respond(['status'=>'needs_review','reason'=>'unverified_commit'], 503);
+        if (self::$committing || !$verified) {
+            self::respond(['status'=>'needs_review','reason'=>'unverified_persistence'], 503);
         }
         self::respond(['status'=>'conflict','reason'=>$code,'message'=>Edit::CONFLICT], 409);
     }
@@ -176,6 +188,7 @@ final class Guard {
                 Runtime::verify(Edit::native_snapshot($id), $mode, $cfg['token']);
                 echo '<style>', file_get_contents(__DIR__.'/adapter.css'), '</style>',
                     '<script>window.ClassicAvadaLab=', wp_json_encode($cfg, JSON_HEX_TAG | JSON_HEX_AMP), ';',
+                    file_get_contents(__DIR__.'/source-coverage.js'),
                     file_get_contents(__DIR__.'/adapter.js'), '</script>';
             } catch (Throwable $e) {
                 self::refuse($e);
@@ -225,6 +238,12 @@ final class Guard {
                 'post_name post_author_override hue saturation lightness alpha container_hundred_percent_animation_speed ' .
                 'save ca_token ca_request ca_mode ca_intent';
             $post = self::$before['post'];
+            foreach (['mm','jj','aa','hh','mn'] as $part) {
+                self::check(isset($p[$part], $p['hidden_'.$part])
+                    && is_string($p[$part]) && ctype_digit($p[$part])
+                    && is_string($p['hidden_'.$part]) && ctype_digit($p['hidden_'.$part])
+                    && (int) $p[$part] === (int) $p['hidden_'.$part], 'unsupported_date_edit');
+            }
             self::check(!array_diff(array_keys($p), explode(' ', $allowed))
                 && ($p['user_ID'] ?? '') === $post['post_author'] && ($p['original_post_status'] ?? '') === 'draft'
                 && ($p['post_name'] ?? null) === $post['post_name'] && ($p['menu_order'] ?? '') === $post['menu_order']
@@ -347,7 +366,14 @@ final class Guard {
         $post = $after['post'];
         $expected = $before['post'];
         $expected['post_content'] = self::$intent['content'];
-        foreach (['post_modified','post_modified_gmt','post_date','post_date_gmt'] as $key) {
+        // WordPress may advance a floating draft date to the save time.
+        // Never acknowledge a scheduled date or a changed GMT date.
+        if ($post['post_date'] !== $expected['post_date']) {
+            self::check($post['post_date_gmt'] === '0000-00-00 00:00:00'
+                && $post['post_date'] === $post['post_modified'], 'unsupported_date_edit');
+            $expected['post_date'] = $post['post_date'];
+        }
+        foreach (['post_modified','post_modified_gmt'] as $key) {
             $expected[$key] = $post[$key];
         }
         self::check($expected === $post, 'parent_changed');

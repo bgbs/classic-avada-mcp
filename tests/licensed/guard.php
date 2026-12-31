@@ -88,6 +88,7 @@ $after['meta'][0]['meta_value'] = serialize(['layout'=>'wide']);
 $verify->invoke(null, $after);
 refused(static fn() => $verify->invoke(null, $state), 'page_options_changed');
 foreach ([
+    'unsupported_date_edit'=>['post'=>['post_date'=>'2036-07-01 02:00:00']],
     'protected_state_changed'=>['settings'=>['other']],
     'metadata_changed'=>['meta'=>[1=>['meta_value'=>'default']]],
     'page_options_changed'=>['meta'=>[['meta_value'=>serialize(['layout'=>'wide','other'=>'unknown'])]]],
@@ -96,4 +97,16 @@ foreach ([
 ] as $reason=>$change) {
     refused(static fn() => $verify->invoke(null, array_replace_recursive($after, $change)), $reason);
 }
+$guard->getProperty('committing')->setValue(null, true);
+check_guard(!Guard::rollback());
+$guard->getProperty('committing')->setValue(null, false);
+$GLOBALS['wpdb'] = new class {
+    public string $last_error = '';
+    public function query($query): bool {
+        check_guard($query === 'ROLLBACK');
+        return false;
+    }
+};
+$guard->getProperty('transaction')->setValue(null, true);
+check_guard(!Guard::rollback());
 echo "Local editor proof and persistence contracts passed.\n";

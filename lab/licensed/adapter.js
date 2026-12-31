@@ -280,6 +280,14 @@
     if (live && changed('inline') && content === baseline.content) {
       throw Error('Inline text has not reached the submission. Export and review before saving.');
     }
+    const text = value => {
+      const node = document.createElement('template');
+      node.innerHTML = value;
+      return node.content.textContent.trim();
+    };
+    if (!window.ClassicAvadaSourceCovered(baseline.content,content,initial,current,text)) {
+      throw Error('The submitted text does not match one settled element. Export and review before saving.');
+    }
     if (fields.has(field)) fields.set(field, content);
     if (sizeProblem(content)) throw Error(sizeProblem(content));
     const intent = JSON.stringify({ content, template: baseline.template, builderStatus: 'active',
