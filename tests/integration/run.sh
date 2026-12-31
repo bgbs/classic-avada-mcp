@@ -144,6 +144,16 @@ done
 python3 -I tests/integration/editor-http-test.py
 node tests/integration/editor-conflict-client-test.mjs
 node tests/integration/editor-transition-client-test.mjs
+# Browser assets are copied only to the disposable loopback fixture and
+# removed before the test adapter is removed. No distributed UI changes.
+browser_root="$root/wp-content/classic-avada-ci-browser"
+mkdir -p "$browser_root"
+cp tests/integration/editor-browser-fixture.html "$browser_root/index.html"
+cp tests/integration/editor-browser-live.html "$browser_root/live.html"
+cp tests/integration/editor-browser-bridge.mjs "$browser_root/editor-browser-bridge.js"
+cp tests/integration/editor-transition-client.mjs "$browser_root/editor-transition-client.js"
+"$RUNNER_TEMP/avada-browser-venv/bin/python" -I tests/integration/editor-browser-test.py
+rm -rf "$browser_root"
 rm "$root/wp-content/mu-plugins/classic-avada-ci-editor-http.php"
 MCP_CI_INTEGRITY_ID="$MCP_CI_HTTP_EDITOR_ID" MCP_CI_INTEGRITY_MODE=cleanup wp --path="$root" eval-file "$integrity"
 unset MCP_CI_HTTP_EDITOR_ID

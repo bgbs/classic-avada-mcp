@@ -83,3 +83,8 @@ The next gate adds an external recovery generation and a version-checked native 
 ## Compound editor transitions
 
 The [native save-route inventory](AVADA-SAVE-ROUTES.md) records the reviewed vendor paths and the distinct metadata and navigation risks. Test-only compound transitions and Live Builder-shaped saves exercise rollback and explicit acknowledgment without distributing a writer or changing licensed sources. Actual browser, native callback inventory, UI reconciliation, Preview/combined Heartbeat coverage, external effects and licensed tests remain release gates.
+
+
+## Complete acknowledgment and real synthetic browser checkpoint
+
+The [Avada save-route notes](AVADA-SAVE-ROUTES.md) document the complete fixture metadata acknowledgment, signed unique per-load identity, operation correlation, combined Heartbeat handling, dirty-state tracking and real Chromium synthetic form checks. This is a repository-only protocol and browser fixture, excluded from packages. Do not install on hosted staging or declare licensed callback coverage from synthetic browser success. Existing-page writes remain closed until a separately scoped licensed adapter and browser verification, complete runtime save-hook and route inventory, and durable recovery/caching requirements are satisfied.

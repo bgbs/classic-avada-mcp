@@ -43,5 +43,12 @@ jobs:
         env:
           WP_VERSION: ${{ matrix.wordpress }}
         run: bash tests/integration/install.sh
+      - name: Prepare disposable Chromium browser tests
+        run: |
+          python3 -m venv "$RUNNER_TEMP/avada-browser-venv"
+          "$RUNNER_TEMP/avada-browser-venv/bin/python" -m pip install --disable-pip-version-check playwright==1.56.0
+          if ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null && ! command -v chromium-browser >/dev/null; then
+            "$RUNNER_TEMP/avada-browser-venv/bin/python" -m playwright install --with-deps chromium
+          fi
       - name: Run direct ability tests and real HTTP MCP handshake
         run: bash tests/integration/run.sh
