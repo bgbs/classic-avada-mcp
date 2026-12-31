@@ -162,6 +162,45 @@ $change=Edit::preview_edits($id,$styledHash,[$operations[0]]);
 $edit=Edit::apply_edits($change['proof'],true);
 structural_check($edit['status']==='updated'&&get_post($id)->post_content===str_replace('size="2"','size="3"',$styled)
     &&Edit::revert_edits($edit['revert_proof'],true)['status']==='reverted'&&get_post($id)->post_content===$styled,'Styled title damaged.');
+
+// This edit shrinks a ~109 KiB body by ~60 KiB. The update fits, but its
+// inverse needs the full original bytes in BOTH parent and new revision.
+$grow=static function(int $blocks,string $letter)use($id,$styled):void {
+    $leaf='[fusion_text]'.str_repeat($letter,4000)."[/fusion_text]\n";
+    $close='[/fusion_builder_column]';
+    $source=str_replace($close,str_repeat($leaf,$blocks).$close,$styled);
+    structural_check(wp_update_post(wp_slash(['ID'=>$id,'post_content'=>$source,'edit_date'=>true]),true)===$id
+        &&get_post($id)->post_content===$source,'Native history setup failed.');
+};
+$checkBudget=static function(string $reason)use($id):void {
+    $before=Edit::native_snapshot($id);
+    $source=$before['post']['post_content'];
+    $offset=strpos($source,'[fusion_text]');
+    $ops=[];
+    for($i=0;$i<15;$i++){
+        $offset=strpos($source,'[fusion_text]',$offset+1);
+        structural_check(is_int($offset),'Missing large fixture leaf.');
+        $ops[]=['op'=>'remove','target'=>$offset];
+    }
+    $preview=Edit::preview_edits($id,hash('sha256',$source),$ops);
+    $result=Edit::apply_edits($preview['proof'],true);
+    structural_check($result['status']==='rolled_back'&&$result['reason']===$reason&&!isset($result['revert_proof'])
+        &&$result['selected_storage_verified']&&Edit::native_snapshot($id)===$before&&get_post($id)->post_content===$source,
+        'Missing verified rollback for '.$reason.': '.($result['reason']??$result['status']));
+};
+$grow(11,'a');
+$grow(27,'b');
+$grow(27,'c');
+// Leave room for the edit, but less than the ~158 kB net history growth
+// of a complete edit/revert pair. This isolates the total snapshot limit.
+$pad=1048576-145000-strlen(serialize(Edit::native_snapshot($id)));
+structural_check($pad>0&&$pad<=520000&&add_post_meta($id,'_ci_revert_padding',str_repeat('x',$pad),true),
+    'Snapshot budget setup failed.');
+$checkBudget('revert_snapshot_budget_exceeded');
+structural_check(delete_post_meta($id,'_ci_revert_padding'),'Snapshot padding cleanup failed.');
+// With the padding removed, only the serialized revision rows exceed their cap.
+$grow(27,'d');
+$checkBudget('revert_revision_budget_exceeded');
 structural_check(wp_trash_post($id)!==false&&get_post_status($id)==='trash','Known CI fixture cleanup failed.');
 delete_option(Edit::VERSION_PREFIX.$id);
-echo "Signed structural edits, exact revision-backed revert, styling, ownership, lock, stale state, rollback and retention checks passed.\n";
+echo "Signed structural edits, exact revision-backed revert, styling, ownership, lock, stale state, rollback and count/byte retention checks passed.\n";

@@ -26,6 +26,9 @@ final class LocalDraftEditExperiment {
     private const EDIT='lab-draft-structure-v1';
     private const REVERT='lab-draft-revert-v1';
     private const EDITOR_KIND='ci-native-editor-session-v3';
+    private const ROW_BYTES=524288;
+    private const SNAPSHOT_BYTES=1048576;
+    private const REVERT_MARGIN=4096;
     private static ?string $generation=null;
     public const CONFLICT='This page has changed since you opened it. Your changes have not been saved. Reload the page to review the latest version before continuing.';
     public const VERSION_PREFIX='_classic_avada_ci_edit_version_';
@@ -81,7 +84,7 @@ final class LocalDraftEditExperiment {
     private static function rows(string $sql,int $limit):array {
         global $wpdb;
         $rows=$wpdb->get_results($sql,ARRAY_A);
-        if($wpdb->last_error!==''||!is_array($rows)||count($rows)>$limit||strlen(serialize($rows))>524288){
+        if($wpdb->last_error!==''||!is_array($rows)||count($rows)>$limit||strlen(serialize($rows))>self::ROW_BYTES){
             throw new RuntimeException('storage_unavailable_or_unbounded');
         }
         return $rows;
@@ -143,7 +146,7 @@ final class LocalDraftEditExperiment {
         if(self::$generation===null){throw new RuntimeException('external_generation_not_locked');}
         $state=['post'=>$p,'meta'=>$meta,'record'=>$records,'revisions'=>$revisions,'revision_meta'=>$revision_meta,
             'settings'=>$settings,'version'=>$versions[0],'generation'=>self::$generation];
-        if(strlen(serialize($state))>1048576){throw new RuntimeException('snapshot_budget_exceeded');}
+        if(strlen(serialize($state))>self::SNAPSHOT_BYTES){throw new RuntimeException('snapshot_budget_exceeded');}
         return $state;
     }
 
@@ -302,6 +305,29 @@ final class LocalDraftEditExperiment {
         throw new RuntimeException('invalid_proof');
     }
 
+    /**
+     * The inverse native save restores the original parent AND appends a
+     * revision of those same bytes. Model the observed native row and its
+     * metadata, allowing another 4 KiB each for ID, GUID and encoding growth.
+     * Assumes the fixed lab hooks and bounded revision metadata. Revert still
+     * runs every capture check if a future hook exceeds this allowance.
+     */
+    private static function reserve_revert_bytes(array $state,array $added,string $original):void {
+        $meta=$state['revision_meta'][(int)$added['ID']];
+        $added['post_content']=$original;
+        $state['revisions'][]=$added;
+        if(strlen(serialize($state['revisions']))+self::REVERT_MARGIN>self::ROW_BYTES||
+            strlen(serialize($meta))+self::REVERT_MARGIN>self::ROW_BYTES){
+            throw new RuntimeException('revert_revision_budget_exceeded');
+        }
+        $state['revision_meta'][]=$meta;
+        $state['post']['post_content']=$original;
+        $state['version']['option_value']=(string)((int)$state['version']['option_value']+1);
+        if(strlen(serialize($state))+2*self::REVERT_MARGIN>self::SNAPSHOT_BYTES){
+            throw new RuntimeException('revert_snapshot_budget_exceeded');
+        }
+    }
+
     /** Only the post-commit result of this exact update can nominate an undo revision. */
     private static function undo_proof(array $after,int $revision,string $priorHash):array {
         $id=(int)$after['post']['ID'];
@@ -432,9 +458,13 @@ final class LocalDraftEditExperiment {
             }finally{remove_filter('wp_insert_post_data',$guard,PHP_INT_MAX);}
             if(is_wp_error($updated)||(int)$updated!==$id||!$guard_seen){throw new RuntimeException('native_update_failed');}
             $after=self::capture($id,true);
-            self::verify_update($preUpdate,$after,$p['source']);
+            $added=self::verify_update($preUpdate,$after,$p['source']);
             $after=self::advance_version($id,$after,false);
-            $revert=$kind===self::EDIT?self::undo_proof($after,$revision,$intent['source_hash']):null;
+            $revert=null;
+            if($kind===self::EDIT){
+                self::reserve_revert_bytes($after,$added,$before['post']['post_content']);
+                $revert=self::undo_proof($after,$revision,$intent['source_hash']);
+            }
             // A lost savepoint is evidence that a hook changed the
             // transaction boundary; never call that a verified commit.
             self::query('RELEASE SAVEPOINT classic_avada_ci_edit');
@@ -888,7 +918,7 @@ final class LocalDraftEditExperiment {
         }
     }
 
-    private static function verify_update(array $before,array $after,string $source):void {
+    private static function verify_update(array $before,array $after,string $source):array {
         $a=$before['post'];$b=$after['post'];
         if($b['post_content']!==$source){throw new RuntimeException('stored_content_mismatch');}
         foreach(['post_content','post_modified','post_modified_gmt'] as $name){unset($a[$name],$b[$name]);}
@@ -908,5 +938,6 @@ final class LocalDraftEditExperiment {
             (int)$added[0]['post_parent']!==(int)$before['post']['ID']){
             throw new RuntimeException('new_native_revision_unverified');
         }
+        return $added[0];
     }
 }
