@@ -23,7 +23,7 @@ use RuntimeException;
  */
 final class LocalDraftEditExperiment {
     private const KIND='ci-existing-draft-text-v3';
-    private const EDITOR_KIND='ci-native-editor-session-v2';
+    private const EDITOR_KIND='ci-native-editor-session-v3';
     private static ?string $generation=null;
     public const CONFLICT='This page has changed since you opened it. Your changes have not been saved. Reload the page to review the latest version before continuing.';
     public const VERSION_PREFIX='_classic_avada_ci_edit_version_';
@@ -353,9 +353,14 @@ final class LocalDraftEditExperiment {
         $generation=$a['generation'];
         $template='default';
         foreach($a['meta'] as $row){if($row['meta_key']==='_wp_page_template'){$template=$row['meta_value'];}}
+        // A fresh cryptographically random load identity is bound into the
+        // receipt, even when two tabs load exactly the same database state.
+        $session=bin2hex(random_bytes(16));
         return ['token'=>['page_id'=>$id,'snapshot'=>$snapshot,'version'=>$version,'generation'=>$generation,
-            'receipt'=>ChangeReceipt::issue(self::EDITOR_KIND,$id,$snapshot,$snapshot,[$version,$generation])],
-            'content'=>$a['post']['post_content'],'template'=>$template];
+            'session_id'=>$session,
+            'receipt'=>ChangeReceipt::issue(self::EDITOR_KIND,$id,$snapshot,$snapshot,[$version,$generation,$session])],
+            'content'=>$a['post']['post_content'],'template'=>$template,
+            'metadata'=>self::project_compound_metadata(self::compound_current_metadata($a))];
     }
 
     /** Test-only entry boundary wrapping the WHOLE native operation,
@@ -363,11 +368,12 @@ final class LocalDraftEditExperiment {
      * This is not registered with WordPress/Avada's live HTTP routes. */
     private static function valid_editor_proof(array $token,string $nonce):bool {
         $id=$token['page_id']??null;
-        return is_int($id)&&count($token)===5&&is_string($token['snapshot']??null)&&
+        return is_int($id)&&count($token)===6&&is_string($token['snapshot']??null)&&
             is_int($token['version']??null)&&$token['version']>0&&is_string($token['generation']??null)&&
-            preg_match('/^[a-f0-9]{64}$/D',$token['generation'])===1&&is_array($token['receipt']??null)&&
+            preg_match('/^[a-f0-9]{64}$/D',$token['generation'])===1&&is_string($token['session_id']??null)&&
+            preg_match('/^[a-f0-9]{32}$/D',$token['session_id'])===1&&is_array($token['receipt']??null)&&
             wp_verify_nonce($nonce,'update-post_'.$id)&&
-            ChangeReceipt::verify($token['receipt'],self::EDITOR_KIND,$id,$token['snapshot'],$token['snapshot'],[$token['version'],$token['generation']]);
+            ChangeReceipt::verify($token['receipt'],self::EDITOR_KIND,$id,$token['snapshot'],$token['snapshot'],[$token['version'],$token['generation'],$token['session_id']]);
     }
 
     private static function assert_editor_snapshot(array $token,array $state):void {
@@ -381,19 +387,21 @@ final class LocalDraftEditExperiment {
             'reload_required'=>true,'preserve_local_work'=>true];
     }
 
-    public static function editor_submit(array $token,string $mode,string $content,string $nonce,string $template='100-width.php',?string $layout=null):array {
-        try{return self::with_generation(static fn()=>self::editor_submit_guarded($token,$mode,$content,$nonce,$template,$layout));}
+    public static function editor_submit(array $token,string $mode,string $content,string $nonce,string $template='100-width.php',?string $layout=null,?string $intent_hash=null):array {
+        try{return self::with_generation(static fn()=>self::editor_submit_guarded($token,$mode,$content,$nonce,$template,$layout,$intent_hash));}
         catch(\Throwable $e){return ['status'=>'refused','reason'=>'external_generation_unavailable'];}
     }
 
-    private static function editor_submit_guarded(array $token,string $mode,string $content,string $nonce,string $template,?string $layout):array {
+    private static function editor_submit_guarded(array $token,string $mode,string $content,string $nonce,string $template,?string $layout,?string $intent_hash):array {
         $id=$token['page_id']??null;$started=false;$before=null;$attempted=false;$rollback_verified=false;
         try{
-            if(!is_int($id)||!in_array($mode,['manual','classic_autosave','rest_autosave','rest_update','live_transition','live_save'],true)||
+            $compound=in_array($mode,['live_transition','live_save'],true);
+            if(!is_int($id)||!in_array($mode,['manual','classic_autosave','rest_autosave','rest_update','combined_heartbeat','live_transition','live_save'],true)||
                 strlen($content)>131072||preg_match('//u',$content)!==1||
                 !in_array($template,['100-width.php','default'],true)||
                 ($mode==='live_transition'&&$template!=='100-width.php')||
-                ($mode==='live_save'?!in_array($layout,['wide','boxed'],true):$layout!==null)){
+                ($compound?(!in_array($layout,['wide','boxed'],true)||!is_string($intent_hash)||
+                    preg_match('/^[a-f0-9]{64}$/D',$intent_hash)!==1):($layout!==null||$intent_hash!==null))){
                 throw new RuntimeException('invalid_editor_submission');
             }
             self::scope($id);
@@ -414,7 +422,7 @@ final class LocalDraftEditExperiment {
             }
             if(!function_exists('edit_post')){require_once ABSPATH.'wp-admin/includes/post.php';}
             $other_lock=wp_check_post_lock($id);
-            $autosave=in_array($mode,['classic_autosave','rest_autosave'],true);
+            $autosave=in_array($mode,['classic_autosave','rest_autosave','combined_heartbeat'],true);
             if(!$autosave&&$other_lock){throw new RuntimeException('editor_lock_conflict');}
             $revision_only=$autosave&&(bool)$other_lock;
             do_action('classic_avada_ci_after_validation','native',$id);
@@ -425,12 +433,20 @@ final class LocalDraftEditExperiment {
                 'comment_status'=>$row['comment_status'],'ping_status'=>$row['ping_status'],
                 '_wpnonce'=>$nonce];
             if($mode==='manual'){$form['page_template']=$template;}
-            $compound=in_array($mode,['live_transition','live_save'],true);
             $expected_meta=$compound?self::compound_metadata($before,$mode,$template,$layout):null;
+            if($compound){
+                $projected=self::project_compound_metadata($expected_meta);
+                // No forced template or preserved Page Options can be silently
+                // substituted for the user's submitted metadata intention.
+                if($projected===null||$projected['pageOptions']['layout']!==$layout||
+                    !hash_equals(self::metadata_hash($projected),$intent_hash)){
+                    throw new RuntimeException('compound_intent_mismatch');
+                }
+            }
             $attempted=true;
             if($mode==='manual'){
                 $native=edit_post(wp_slash($form));
-            }elseif($mode==='classic_autosave'||$mode==='live_transition'){
+            }elseif(in_array($mode,['classic_autosave','combined_heartbeat','live_transition'],true)){
                 // Transition requires a parent save, not a revision-only
                 // autosave. The other-user lock was refused above.
                 $native=wp_autosave($form);
@@ -487,15 +503,42 @@ final class LocalDraftEditExperiment {
                 self::verify_native_parent($before,$after);
                 $after=self::advance_version($id,$after,true);
             }
+            $lock_response=null;
+            if($mode==='combined_heartbeat'){
+                if($revision_only){
+                    // Do not take over an active other-user lock. The isolated
+                    // autosave has preserved the parent, including its lock.
+                    $lock_response=['lock_conflict'=>true];
+                }else{
+                    // The native classic edit path already refreshed its lock
+                    // within the parent save. No second heartbeat write.
+                    $locks=array_values(array_filter($after['meta'],static fn($r)=>$r['meta_key']==='_edit_lock'));
+                    if(count($locks)!==1||!preg_match('/^[0-9]+:'.get_current_user_id().'$/D',$locks[0]['meta_value'])){
+                        throw new RuntimeException('combined_lock_unverified');
+                    }
+                    $lock_response=['new_lock'=>$locks[0]['meta_value']];
+                }
+            }
             self::query('RELEASE SAVEPOINT classic_avada_ci_native');
             self::query('COMMIT');$started=false;
             clean_post_cache($id);
             if(self::capture($id,false,true)!==$after){return ['status'=>'needs_review','reason'=>'editor_post_commit_mismatch'];}
             $result=['status'=>$revision_only?'revision_only':'saved','version'=>(int)$after['version']['option_value'],
                 'parent_updated'=>!$revision_only,'revision_id'=>$revision_only?$native:null];
+            if($lock_response!==null){$result['wp-refresh-post-lock']=$lock_response;}
             if($compound){
-                $result['source_hash']=hash('sha256',$after['post']['post_content']);
-                $result['compound_verified']=true;
+                // Derive acknowledgment from independently checked committed
+                // bytes, not merely echoing requested metadata or a success bit.
+                $metadata=self::project_compound_metadata(self::compound_current_metadata($after));
+                if($metadata===null||!hash_equals(self::metadata_hash($metadata),$intent_hash)){
+                    return ['status'=>'needs_review','reason'=>'compound_acknowledgment_mismatch'];
+                }
+                $result+=['protocol'=>'ci-compound-ack-v2','mode'=>$mode,'page_id'=>$id,
+                    'session_id'=>$token['session_id'],'generation'=>$token['generation'],
+                    'base_snapshot'=>$token['snapshot'],'base_version'=>$token['version'],
+                    'source_hash'=>hash('sha256',$after['post']['post_content']),
+                    'metadata'=>$metadata,'metadata_hash'=>self::metadata_hash($metadata),
+                    'compound_verified'=>true];
                 if($mode==='live_transition'){$result['navigation_allowed']=true;}
             }
             return $result;
@@ -585,6 +628,32 @@ final class LocalDraftEditExperiment {
             if(array_key_exists($row['meta_key'],$out)){$out[$row['meta_key']][]=$row['meta_value'];}
         }
         return $out;
+    }
+
+    /**
+     * Complete reviewed form metadata for this synthetic fixture only.
+     * Match exact serialized row bytes without unserializing arbitrary data.
+     * Active Builder status and preservation of other protected metadata are
+     * independently enforced by capture() and verify_native_parent().
+     */
+    private static function project_compound_metadata(array $raw):?array {
+        if(count($raw['_fusion'])!==1||count($raw['_wp_page_template'])!==1||
+            !in_array($raw['_wp_page_template'][0],['100-width.php','default'],true)){return null;}
+        foreach(['wide','boxed'] as $layout){
+            if($raw['_fusion'][0]===serialize(['layout'=>$layout,'unrelated_fixture'=>'preserve'])){
+                return ['template'=>$raw['_wp_page_template'][0],'builderStatus'=>'active',
+                    'pageOptions'=>['layout'=>$layout,'unrelated_fixture'=>'preserve']];
+            }
+        }
+        return null;
+    }
+
+    private static function metadata_hash(array $metadata):string {
+        // Ordered, versioned canonical tuple. All values in the reviewed
+        // fixture projection are ASCII; JS and PHP serialize identically.
+        return hash('sha256',json_encode(['ci-page-meta-v1',$metadata['template'],$metadata['builderStatus'],
+            $metadata['pageOptions']['layout'],$metadata['pageOptions']['unrelated_fixture']],
+            JSON_THROW_ON_ERROR|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE));
     }
 
     /** Only the synthetic fixture's exact known metadata schema is allowed.

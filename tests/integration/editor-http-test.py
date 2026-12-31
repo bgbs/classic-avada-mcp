@@ -5,6 +5,8 @@ adapter invokes core native persistence through the common transaction
 boundary. All data and cookies belong only to this disposable fixture.
 """
 import copy
+import hashlib
+import uuid
 import http.cookiejar
 import json
 import os
@@ -79,20 +81,20 @@ for identity in (client(), editor):
 def opened():
     status, value = send(admin, AJAX, form={"action": "classic_avada_ci_open"})
     assert status == 200 and value["status"] == "opened", ("fixture open", status, value)
-    assert value["token"]["page_id"] == ID
+    assert value["token"]["page_id"] == ID and len(value["token"]["session_id"]) == 32
     assert value["content"] == state()["content"] and value["token"]["version"] == state()["version"]
     return value
 
-def heartbeat(session, body=None, omit_token=False):
+def heartbeat(session, body=None, omit_token=False, combined=False):
     data = {
         "action": "heartbeat", "_nonce": session["heartbeat_nonce"], "screen_id": "page",
         "data[classic-avada-ci-nonce]": session["nonce"],
     }
     if not omit_token:
         data["data[classic-avada-ci-token]"] = json.dumps(session["token"])
-    if body is None:
+    if body is None or combined:
         data["data[wp-refresh-post-lock][post_id]"] = str(ID)
-    else:
+    if body is not None:
         data["data[wp_autosave][post_id]"] = str(ID)
         data["data[wp_autosave][content]"] = body
     return send(admin, AJAX, form=data)
@@ -127,6 +129,12 @@ def conflict(call):
 
 old = opened()
 original_token = copy.deepcopy(old["token"])
+assert opened()["token"]["session_id"] != original_token["session_id"]
+forged = copy.deepcopy(old)
+forged["token"]["session_id"] = uuid.uuid4().hex
+before = state()
+status, value = heartbeat(forged)
+assert status == 403 and value["status"] == "refused" and state() == before
 before = state()
 status, value = heartbeat(old)
 after = state()
@@ -148,6 +156,7 @@ for request in (
     lambda: heartbeat(old),
     lambda: form_save(old, unsaved),
     lambda: heartbeat(old, unsaved),
+    lambda: heartbeat(old, unsaved, combined=True),
     lambda: rest_save(old, unsaved),
     lambda: rest_save(old, unsaved, autosave=True),
 ):
@@ -160,6 +169,7 @@ for request in (
     lambda: heartbeat(fresh, omit_token=True),
     lambda: form_save(fresh, unsaved, omit_token=True),
     lambda: heartbeat(fresh, unsaved, omit_token=True),
+    lambda: heartbeat(fresh, unsaved, omit_token=True, combined=True),
     lambda: rest_save(fresh, unsaved, omit_token=True),
     lambda: rest_save(fresh, unsaved, autosave=True, omit_token=True),
 ):
@@ -178,6 +188,7 @@ for label, submit in (
     ("Reconciled manual heading", form_save),
     ("Fresh REST update heading", rest_save),
     ("Fresh classic parent autosave", lambda s, b: heartbeat(s, b)),
+    ("Fresh combined parent autosave", lambda s, b: heartbeat(s, b, combined=True)),
     ("Fresh REST parent autosave", lambda s, b: rest_save(s, b, autosave=True)),
 ):
     session = opened()
@@ -187,11 +198,15 @@ for label, submit in (
     assert status == 200 and value["status"] == "saved" and value["parent_updated"], (status, value)
     after = state()
     assert after["version"] == before["version"] + 1 and after["content"] == body
+    assert "token" not in value
+    if label.startswith("Fresh combined"):
+        assert "new_lock" in value["wp-refresh-post-lock"]
     conflict(lambda: form_save(session, unsaved_copy))
 print("Explicitly reconciled fresh classic/REST saves and parent autosaves committed one version each.")
 
 cli("other_lock")
-for submit in (lambda s, b: heartbeat(s, b), lambda s, b: rest_save(s, b, autosave=True)):
+for submit in (lambda s, b: heartbeat(s, b), lambda s, b: heartbeat(s, b, combined=True),
+               lambda s, b: rest_save(s, b, autosave=True)):
     session = opened()
     baseline = state()
     body = changed(session["content"], "Isolated HTTP autosave first")
@@ -222,6 +237,7 @@ for request in (
     lambda: heartbeat(before_restore),
     lambda: form_save(before_restore, unsaved_copy),
     lambda: heartbeat(before_restore, unsaved_copy),
+    lambda: heartbeat(before_restore, unsaved_copy, combined=True),
     lambda: rest_save(before_restore, unsaved_copy),
     lambda: rest_save(before_restore, unsaved_copy, autosave=True),
 ):
@@ -236,20 +252,30 @@ print("HTTP browser-session proofs invalidated across external generation rotati
 # Synthetic vendor-shaped transitions and Live Builder saves. The actual
 # licensed handlers are not installed or invoked. All test work is retained
 # client-side until a fully verified success, not merely HTTP completion.
-import hashlib
+def metadata_hash(metadata):
+    values = ["ci-page-meta-v1", metadata["template"], metadata["builderStatus"],
+              metadata["pageOptions"]["layout"], metadata["pageOptions"]["unrelated_fixture"]]
+    return hashlib.sha256(json.dumps(values, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 def compound(session, body, transition=True, fault="", omit_token=False,
-             layout="boxed", template="default", request_id="compound-fixture"):
+             layout=None, template=None, request_id=None, wrong_hash=False):
+    metadata = copy.deepcopy(session["metadata"])
+    assert metadata is not None, "Unsupported fixture metadata"
+    if layout is None:
+        layout = metadata["pageOptions"]["layout"] if transition else "boxed"
+    if template is None:
+        template = "100-width.php" if transition else "default"
+    metadata["template"] = template
+    metadata["pageOptions"]["layout"] = layout
     data = {
         "action": "classic_avada_ci_transition" if transition else "fusion_app_save_post_content",
         "post_id": str(ID), "fusion_load_nonce": session["fusion_nonce"],
-        "_wpnonce": session["nonce"], "post_content": body, "request_id": request_id,
+        "_wpnonce": session["nonce"], "post_content": body, "request_id": request_id or uuid.uuid4().hex,
+        "layout": layout, "page_template": template,
+        "metadata_hash": "0" * 64 if wrong_hash else metadata_hash(metadata),
     }
     if not omit_token:
         data["classic_avada_ci_token"] = json.dumps(session["token"])
-    if not transition:
-        data["layout"] = layout
-        data["page_template"] = template
     if fault:
         data["ci_fault"] = fault
     return send(admin, AJAX, form=data)
@@ -293,6 +319,11 @@ conflict(lambda: heartbeat(old, unsaved_transition))
 no_mutation(lambda: direct_template(old), 403, "refused")
 fresh = opened()
 no_mutation(lambda: direct_template(fresh), 403, "refused")
+opposite = "wide" if fresh["metadata"]["pageOptions"]["layout"] == "boxed" else "boxed"
+no_mutation(lambda: compound(fresh, unsaved_transition, template="default"), 403, "refused")
+no_mutation(lambda: compound(fresh, unsaved_transition, layout=opposite), 403, "refused")
+no_mutation(lambda: compound(fresh, unsaved_transition, wrong_hash=True), 403, "refused")
+no_mutation(lambda: compound(fresh, unsaved_transition, transition=False, wrong_hash=True), 403, "refused")
 for transition in (True, False):
     no_mutation(lambda: compound(fresh, unsaved_transition, transition=transition, omit_token=True), 403, "refused")
 cli("other_lock")
@@ -314,13 +345,19 @@ print("Both compound paths rolled back verified parent, metadata, revisions and 
 fresh = opened()
 body = changed(fresh["content"], "Reconciled full-width transition")
 baseline = state()
-status, value = compound(fresh, body, request_id="transition-success")
+operation = uuid.uuid4().hex
+status, value = compound(fresh, body, request_id=operation)
 assert status == 200 and value["status"] == "saved" and value["parent_updated"], (status, value)
-assert value["compound_verified"] and value["navigation_allowed"] and value["request_id"] == "transition-success"
+assert value["compound_verified"] and value["navigation_allowed"] and value["request_id"] == operation
+assert value["session_id"] == fresh["token"]["session_id"] and value["protocol"] == "ci-compound-ack-v2"
+assert value["base_snapshot"] == fresh["token"]["snapshot"] and value["base_version"] == fresh["token"]["version"]
+assert value["generation"] == fresh["token"]["generation"] and value["mode"] == "live_transition"
+assert value["metadata"]["template"] == "100-width.php" and value["metadata"]["pageOptions"] == fresh["metadata"]["pageOptions"]
+assert value["metadata_hash"] == metadata_hash(value["metadata"])
 assert value["source_hash"] == hashlib.sha256(body.encode()).hexdigest()
 after = state()
 assert after["version"] == baseline["version"] + 1 and after["content"] == body
-assert opened()["template"] == "100-width.php"
+assert opened()["metadata"] == value["metadata"]
 conflict(lambda: compound(fresh, body))
 no_mutation(lambda: direct_template(fresh), 403, "refused")
 
@@ -332,6 +369,8 @@ assert status == 200 and value["status"] == "saved" and value["compound_verified
 assert "navigation_allowed" not in value
 after = state()
 assert after["version"] == baseline["version"] + 1 and after["content"] == body and after["meta"] != baseline["meta"]
-assert opened()["template"] == "default"
+assert opened()["metadata"] == value["metadata"]
+assert value["metadata"]["template"] == "default" and value["metadata"]["pageOptions"]["layout"] == "boxed"
+assert value["metadata_hash"] == metadata_hash(value["metadata"]) and value["session_id"] == fresh["token"]["session_id"]
 conflict(lambda: compound(fresh, body, transition=False))
 print("Fresh compound transition and Live Builder-shaped save verified content/template/Page Options and exactly one parent version per save.")

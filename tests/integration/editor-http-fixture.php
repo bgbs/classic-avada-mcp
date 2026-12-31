@@ -83,8 +83,9 @@ add_action('admin_init',static function(){
 },0);
 
 // Actual authenticated Heartbeat endpoint, but our CI protocol intercepts
-// exactly one lock refresh OR autosave before the core callbacks dispatch.
-// Mixed/other heartbeat payloads are not certified and are refused here.
+// one lock refresh, autosave, or the reviewed combined payload for the
+// SAME fixture before the core callbacks dispatch. Other payloads remain
+// outside this restricted synthetic form contract.
 add_action('wp_ajax_heartbeat',static function(){
     $data=wp_unslash((array)($_POST['data']??[]));
     $lock=$data['wp-refresh-post-lock']??null;
@@ -94,14 +95,20 @@ add_action('wp_ajax_heartbeat',static function(){
     $auto_target=is_array($auto)&&(int)($auto['post_id']??0)===$id;
     if(!$lock_target&&!$auto_target){return;}
     if(!ci_editor_http_authorized()||!wp_verify_nonce((string)($_POST['_nonce']??''),'heartbeat-nonce')||
-        ($lock!==null&&$auto!==null)){
+        ($lock!==null&&!$lock_target)||($auto!==null&&!$auto_target)||
+        array_diff(array_keys($data),['wp-refresh-post-lock','wp_autosave','classic-avada-ci-token','classic-avada-ci-nonce'])!==[]){
+
         ci_editor_http_send(['status'=>'refused','reason'=>'heartbeat_scope_or_nonce_invalid']);
     }
     $token=ci_editor_http_token($data['classic-avada-ci-token']??null);
     $nonce=$data['classic-avada-ci-nonce']??null;
     if(!is_string($nonce)){ci_editor_http_send(['status'=>'refused']);}
-    $result=$lock_target?Edit::editor_heartbeat($token,$nonce):
-        ci_editor_http_submit($data['classic-avada-ci-token']??null,'classic_autosave',$auto['content']??null,$nonce);
+    if($lock_target&&$auto_target){
+        $result=ci_editor_http_submit($data['classic-avada-ci-token']??null,'combined_heartbeat',$auto['content']??null,$nonce);
+    }else{
+        $result=$lock_target?Edit::editor_heartbeat($token,$nonce):
+            ci_editor_http_submit($data['classic-avada-ci-token']??null,'classic_autosave',$auto['content']??null,$nonce);
+    }
     ci_editor_http_send($result);
 },0);
 
@@ -115,15 +122,15 @@ add_action('wp_ajax_update_page_template_post_meta',static function(){
 
 $compound_entry=static function(string $mode){
     $form=wp_unslash($_POST);
-    $keys=['action','post_id','fusion_load_nonce','classic_avada_ci_token','_wpnonce','post_content','request_id'];
-    if($mode==='live_save'){$keys[]='layout';$keys[]='page_template';}
+    $keys=['action','post_id','fusion_load_nonce','classic_avada_ci_token','_wpnonce','post_content','request_id',
+        'layout','page_template','metadata_hash'];
     // Explicit failure injection exists only in this isolated CI adapter.
     $keys[]='ci_fault';
     if(!ci_editor_http_authorized()||(int)($form['post_id']??0)!==CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE||
         array_diff(array_keys($form),$keys)!==[]||
         !is_string($form['fusion_load_nonce']??null)||!wp_verify_nonce($form['fusion_load_nonce'],'fusion_load_nonce')||
         !is_string($form['post_content']??null)||!is_string($form['_wpnonce']??null)||
-        !is_string($form['request_id']??null)||!preg_match('/^[a-zA-Z0-9_-]{1,64}$/D',$form['request_id'])){
+        !is_string($form['request_id']??null)||!preg_match('/^[a-f0-9]{32}$/D',$form['request_id'])){
         ci_editor_http_send(['status'=>'refused','reason'=>'invalid_compound_submission']);
     }
     $fault=$form['ci_fault']??'';
@@ -139,13 +146,14 @@ $compound_entry=static function(string $mode){
             }
         },99,3);
     }
-    $template=$mode==='live_save'?($form['page_template']??null):'100-width.php';
-    $layout=$mode==='live_save'?($form['layout']??null):null;
-    if(!is_string($template)||($mode==='live_save'&&!is_string($layout))){
+    $template=$form['page_template']??null;
+    $layout=$form['layout']??null;
+    $intent=$form['metadata_hash']??null;
+    if(!is_string($template)||!is_string($layout)||!is_string($intent)){
         ci_editor_http_send(['status'=>'refused','reason'=>'invalid_compound_metadata']);
     }
     $out=Edit::editor_submit(ci_editor_http_token($form['classic_avada_ci_token']??null),$mode,
-        $form['post_content'],$form['_wpnonce'],$template,$layout);
+        $form['post_content'],$form['_wpnonce'],$template,$layout,$intent);
     ci_editor_http_send($out+['request_id'=>$form['request_id']]);
 };
 add_action('wp_ajax_classic_avada_ci_transition',static function()use($compound_entry){$compound_entry('live_transition');},0);
