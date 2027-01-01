@@ -1,6 +1,6 @@
 # Manual licensed draft check
 
-Use only the isolated [licensed lab](../../lab/licensed/) on an unproxied HTTP loopback server. The lab must already be pinned to one synthetic draft owned by the signed-in administrator. Keep staging and existing work out of this test. Use Node.js 22+, Playwright 1.46+ and a private OS temporary location outside the repository and web root. Disable tracing, HAR capture and credential logging.
+Use only the isolated [licensed lab](../../lab/licensed/) on an unproxied HTTP loopback server. The lab must already be configured with an explicit list of synthetic drafts owned by the signed-in administrator. Keep staging and existing work out of this test. Use Node.js 22+, Playwright 1.46+ and a private OS temporary location outside the repository and web root. Disable tracing, HAR capture and credential logging.
 
 From a local Playwright harness at the repository root, supply a signed-in dashboard `page`, the exact `http://127.0.0.1:<port>` origin and a positive integer `ownedDraftId`. The server verifies ownership. The helper uses the browser context's cookies and obtains the REST nonce in memory.
 
@@ -44,3 +44,14 @@ Use the actual Builder UI in an authenticated Chromium context. Keep the PHP ser
 | Render | Inspect the actual draft preview at desktop and phone widths. Compare the two heading bounds, text order and horizontal overflow. A visible preview is only a rendering check. |
 
 Use `php tests/licensed/guard.php` and `node tests/licensed/source-coverage.cjs` for the dependency-free contract checks. These do not perform any native editor or database operation.
+
+## Multi-worker licensed checks
+
+Use the [Beta 2 setup](../../lab/licensed/README.md) with two selected drafts and an unrelated sentinel. Start the loopback server with `PHP_CLI_SERVER_WORKERS=4`. An optional private MU loader may define `CLASSIC_AVADA_WORKER_BARRIER` as the canonical path to an initially absent directory **outside the document root** and require [worker-barrier.php](worker-barrier.php) by absolute path. Do not expose the controller over HTTP.
+
+For each pair, create that fresh 0700 directory and a file named `first` containing `either`, `native` or `mcp`. Begin the first approved submission and wait for one arrival file before starting the second. Require two distinct workers. Simultaneous TCP accepts can reach the same worker, which makes a timed-out trial inconclusive. Stop and inspect both outcomes and the database before a new trial. Retire the directory after both responses.
+
+- Use two independent initialized MCP sessions with the same exact proof. Expect one commit, one stale refusal, one new revision on a primed draft and one version increment.
+- Use independently signed proofs on two pages. Check the expected hash and revision on each and verify the sibling's metadata. Check the corresponding signed reverts separately.
+- For mixed ordering, preserve the original tab and allow ordinary Live exit from a second session. Require independent confirmation of lock release and unchanged protected state. With both workers at the lock boundary, let the selected first request finish. Check both winner orders, stale refusal, dirty work and navigation. Never suppress locks or renew a stale token.
+- For restart recovery, follow the [private key instructions](../../lab/licensed/RECOVERY.md). Drop one response after verifying commitment, restart the persistent browser profile, verify wrong-key refusal and review both the original and submitted work. Confirm the current stored page was never automatically resubmitted.

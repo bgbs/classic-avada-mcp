@@ -3,8 +3,7 @@ declare(strict_types=1);
 
 namespace AvadaMcp\Lab;
 
-use AvadaMcp\Foundation\DraftWriteGate;
-use AvadaMcp\Tests\LocalDraftEditExperiment as Edit;
+use AvadaMcp\Lab\DraftStore as Edit;
 
 /**
  * Explicit, private lab entry only. This file has no side effects on load.
@@ -15,16 +14,20 @@ final class DraftCommands {
     private const APPLY = 'classic-avada-lab/apply-draft-edits';
     private const REVERT = 'classic-avada-lab/revert-draft-edit';
 
-    /** The caller's deployment gate must validate the licensed build and fixture. */
-    public static function boot(callable $gate): void {
-        if (!self::local()) {
+    public static function boot(): void {
+        if (!Runtime::local()) {
             return;
         }
-        $allowed = static function () use ($gate): bool {
+        $allowed = static function (): bool {
             try {
-                return self::available() && DraftWriteGate::authorized()
-                    && current_user_can('edit_post', CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE)
-                    && $gate(CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE) === true;
+                if (self::available()) {
+                    foreach (Runtime::scope()['page_ids'] as $id) {
+                        if (Runtime::permitted($id)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
             } catch (\Throwable $e) {
                 return false;
             }
@@ -70,27 +73,14 @@ final class DraftCommands {
         }, 20);
     }
 
-    private static function local(): bool {
-        return PHP_SAPI === 'cli-server'
-            && in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1','::1'], true)
-            && defined('CLASSIC_AVADA_MCP_CI_HTTP_ENTRY') && CLASSIC_AVADA_MCP_CI_HTTP_ENTRY === true
-            && defined('CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE') && is_int(CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE)
-            && CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE > 0
-            && defined('CLASSIC_AVADA_MCP_LICENSED_LAB')
-            && CLASSIC_AVADA_MCP_LICENSED_LAB === CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE
-            && defined('CLASSIC_AVADA_MCP_LOCAL_DRAFT_SCOPE') && !defined('CLASSIC_AVADA_MCP_STAGING_DRAFT_GRANT')
-            && function_exists('wp_get_environment_type') && wp_get_environment_type() === 'local';
-    }
-
     private static function available(): bool {
-        return self::local() && defined('AVADA_MCP_VERSION') && class_exists(Edit::class)
-            && class_exists(DraftWriteGate::class) && DraftWriteGate::mode() === 'explicit_local_only'
-            && !wp_using_ext_object_cache();
+        return Runtime::local() && defined('AVADA_MCP_VERSION') && AVADA_MCP_VERSION === Runtime::VERSION
+            && class_exists(Edit::class) && !wp_using_ext_object_cache();
     }
 
     private static function execute(string $name, array $input): array {
         $page = $name === self::PREVIEW ? ($input['page_id'] ?? null) : ($input['proof']['page_id'] ?? null);
-        if ($page !== CLASSIC_AVADA_MCP_CI_EDIT_FIXTURE) {
+        if (!is_int($page) || !Runtime::permitted($page)) {
             return ['status'=>'refused', 'reason'=>'wrong_fixture'];
         }
         try {
@@ -135,7 +125,7 @@ final class DraftCommands {
         return [
             self::PREVIEW => [
                 'Preview local draft edits',
-                'Use the source hash and original byte offsets from inspect-page. Review changes and expected native revision count before confirming. Only the designated unlocked local draft is eligible.',
+                'Use the source hash and original byte offsets from inspect-page. Review changes and expected native revision count before confirming. Only explicitly selected, unlocked local drafts are eligible.',
                 self::object($base + ['operations'=>$operations]),
             ],
             self::APPLY => [

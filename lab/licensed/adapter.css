@@ -4,6 +4,8 @@
   right: 12px;
   z-index: 2147483646;
   width: min(360px, 90vw);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
   box-sizing: border-box;
   padding: 12px;
   border: 1px solid #c3c4c7;
@@ -34,3 +36,16 @@ body:has(.fusion-builder-modal-save) #ca-lab { right: auto; left: 12px; }
 #ca-lab button:focus-visible { outline: 2px solid #135e96; outline-offset: 2px; }
 #ca-lab #ca-copy { width: 100%; height: 150px; margin-top: 8px; font: 12px/1.4 monospace; }
 #ca-lab #ca-copy[hidden] { display: none; }
+#ca-recovery-panel { margin-top: 10px; border-top: 1px solid #ddd; padding-top: 7px; }
+#ca-lab #ca-recovery-panel [hidden] { display: none; }
+#ca-recovery-panel summary { cursor: pointer; color: #135e96; font-weight: 600; }
+#ca-recovery-panel :is(label,p,span) { display: block; margin: 5px 0; font: inherit; }
+#ca-recovery-panel :is(input,select,textarea) {
+  display: block; width: 100%; min-width: 0; margin: 6px 0;
+  border: 1px solid #8c8f94; border-radius: 3px;
+  box-sizing: border-box; background: white; color: #1d2327;
+  padding: 5px; font: 12px/1.45 monospace;
+}
+#ca-recovery-panel textarea { height: 135px; }
+#ca-recovery-panel #ca-recovery-status:empty { display: none; }
+#ca-lab[data-recovery=error] #ca-recovery-status { color: #a32424; font-weight: 600; }

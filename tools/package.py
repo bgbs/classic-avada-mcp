@@ -42,19 +42,35 @@ RUNTIME = [
 ]
 
 
-def build(output):
+# Never mix local packages with the default plugin or its CI artifact.
+LOCAL = [
+    "bootstrap.php", "DraftEngine.php", "DraftStore.php", "DraftCommands.php",
+    "Guard.php", "Runtime.php", "reviewed.json", "source-coverage.js",
+    "adapter.js", "adapter.css", "recovery.js",
+]
+
+
+def build(output, local_editor=False):
     files = {}
-    for path in sorted(RUNTIME):
-        src = ROOT / path
+    slug = SLUG + "-local-editor" if local_editor else SLUG
+    inputs = {path: ROOT / path for path in RUNTIME}
+    if local_editor:
+        inputs = {path: ROOT / "lab" / "licensed" / path for path in LOCAL}
+        inputs["LICENSE"] = ROOT / "LICENSE"
+    for path, src in sorted(inputs.items()):
         if not src.is_file() or src.resolve() != src:
             raise SystemExit(f"Missing or symlinked package input: {path}")
-        files[f"{SLUG}/{path}"] = src.read_bytes()
+        files[f"{slug}/{path}"] = src.read_bytes()
 
-    plugin = files[f"{SLUG}/avada-mcp.php"].decode("utf-8")
+    plugin = (ROOT / "avada-mcp.php").read_text(encoding="utf-8")
     header = re.search(r"(?m)^\s*\* Version:\s*([0-9][a-z0-9.-]*)\s*$", plugin)
     if not header or f"define('AVADA_MCP_VERSION', '{header[1]}');" not in plugin:
         raise SystemExit("Plugin version header and runtime version must agree.")
-    target = output / f"{SLUG}-{header[1]}.zip"
+    if local_editor:
+        companion = files[f"{slug}/bootstrap.php"].decode("utf-8")
+        if f"* Version: {header[1]}\n" not in companion or f"public const VERSION = '{header[1]}';" not in files[f"{slug}/Runtime.php"].decode("utf-8"):
+            raise SystemExit("Local companion version does not match the standard plugin.")
+    target = output / f"{slug}-{header[1]}.zip"
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as tmp:
         archive = Path(tmp) / target.name
@@ -80,4 +96,6 @@ def build(output):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
-    print(build(parser.parse_args().out))
+    parser.add_argument("--local-editor", action="store_true", help="Build only the disposable loopback editor")
+    args = parser.parse_args()
+    print(build(args.out, args.local_editor))

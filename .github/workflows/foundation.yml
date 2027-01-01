@@ -55,12 +55,16 @@ jobs:
       - name: Check isolated licensed adapter contracts without commercial dependencies
         run: |
           php tests/licensed/guard.php
+          for mode in valid empty duplicate unordered noninteger zero oversized nonlist extra invalid_user wrong_site relative bad_port remote; do
+            php tests/licensed/scope.php "$mode"
+          done
           node tests/licensed/source-coverage.cjs
+          node tests/licensed/recovery.cjs
           node --check lab/licensed/adapter.js
           node --check tests/licensed/draft-client.cjs
       - name: Test local-only draft writer scope
         run: |
-          for mode in unset local production staging hosted multisite wrong_site wrong_url anonymous other_admin editor no_create; do
+          for mode in unset local editing production staging hosted multisite wrong_site wrong_url anonymous other_admin editor no_create; do
             php tests/draft-write-gate.php "$mode"
           done
   package-preview:
@@ -74,6 +78,10 @@ jobs:
         run: |
           python3 -I tools/package.py
           (cd dist && sha256sum --check *.zip.sha256)
+      - name: Check local-only companion in a separate directory
+        run: |
+          python3 -I tools/package.py --local-editor --out "$RUNNER_TEMP/local-editor"
+          (cd "$RUNNER_TEMP/local-editor" && sha256sum --check *.zip.sha256)
       - uses: actions/upload-artifact@v4
         with:
           name: classic-avada-mcp-plugin

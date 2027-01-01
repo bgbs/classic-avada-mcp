@@ -1,29 +1,50 @@
-# Disposable licensed editor lab
+# Classic Avada MCP Local Editor · Beta 2
 
-This directory contains the optional **repository-only** integration for one synthetic draft. The [beta ZIP](../../README.md) excludes the entire lab. Use the ZIP by itself for read-only inspection and previews. See the [measured results and limits](../../docs/testing/LICENSED-EDITOR-BETA.md) before running the experiment.
+This optional companion supports a short list of owned, unpublished test drafts on a **dedicated disposable loopback site**. The [standard download](../../README.md) excludes this editor and its storage engine. Neither activating the standard ZIP nor activating both ZIPs grants edit permission. Do not install the companion on a hosted site.
 
-## Isolation
+## Isolate the installation
 
-Use a private checkout outside the document root. Create an empty disposable WordPress 7.2 site with a fresh database, its own salts, local users, InnoDB tables and no external object cache. Bind PHP's development server to `127.0.0.1` on an unused high port. Keep both origin constants and the stored origins identical, including that port. No proxy, port sharing, public listeners, production credentials, domain clones, SMTP, external HTTP, scheduled jobs or third-party extensions. Deny outbound requests from the test browser as well.
+Use a new WordPress 7.2 single site, fresh salts, synthetic users and data, private InnoDB database and no external object cache. Use PHP's development server on `127.0.0.1` with an unused port above 1023. Set the WordPress environment to `local`. Set both `WP_HOME` and `WP_SITEURL` and both stored origins to the same exact loopback origin, including the port. Do not share the port or proxy the site. Block outbound browser requests, HTTP and mail. Disable cron. Keep the repository, configuration, generation file, keys and private test controls outside the document root.
 
-Use unmodified licensed Avada 7.17.3 as the active parent theme, Builder 3.17.3, Core 5.17.3, the official MCP Adapter 0.7.4 and the Classic Avada MCP beta ZIP. Only these four regular plugins should be active. Confirm the 41 entries in [reviewed.json](reviewed.json) match the actual runtime. `T/`, `B/` and `C/` refer to the commercial theme, Builder and Core roots. The other paths are relative to WordPress. A mismatch closes the gate. Review a different runtime separately before changing the manifest.
+Use unmodified Avada 7.17.3 as the parent theme. The only active regular plugins during editing must be Builder 3.17.3, Core 5.17.3, official MCP Adapter 0.7.4, Classic Avada MCP Beta 2 and this same-version companion. The [41 reviewed hashes](reviewed.json) cover selected files under the theme (`T/`), Builder (`B/`), Core (`C/`) and WordPress. Verify the full installation separately. An unknown build needs its own review. Unreviewed MU plugins, database hooks, external services or shared caches can violate the transaction assumptions.
 
-## Provision one page
+## Build separately and provision
 
-1. First verify the standard endpoint with both write scopes absent. Expect 27 read-only tools, `draft_write_scope=closed` and no lab server.
-2. Configure only the [explicit local scope](../../docs/LOCAL-DRAFT-WRITER.md) for the designated administrator. Use WordPress environment type `local`. Define `WP_HOME` and `WP_SITEURL` as the exact loopback origin. The four local scope entries are `home`, `siteurl`, integer `blog_id` and integer `user_id`. This temporarily makes the standard creation tool available as well. Never define a staging grant.
-3. Use an approved signed draft plan with one Flex container, two equal columns that stack on small screens and a plain Title and Text Block in each. Verify its new ID, status, author, active Builder metadata and completed creation record from storage. Use only a newly created page. Leave the separate sentinel page untouched.
-4. Before loading the adapter, use the native backend on that disposable draft to establish the initial serialized form. Check its revision, `_fusion` options, `fusion_builder_status=active` and `_wp_page_template=100-width.php`. Stop on any unreviewed difference. The guard never initializes or repairs an arbitrary existing page.
-5. For this new fixture only, use WordPress `add_option('_classic_avada_ci_edit_version_' . $id, '1', '', 'no')` once in the private provisioning script. Require success. Never reset or overwrite an existing version.
-6. In a private directory outside the web root run `python3 -I tests/integration/editor-generation.py init /absolute/private/generation` from the repository. Use a new file owned by the server user with mode 0600. Set the PHP process environment variable `MCP_CI_GENERATION_FILE` to its canonical path. Exclude it from every restore. Quiesce writes and rotate the same locked file before resuming after any simulated restore.
-7. Set `CLASSIC_AVADA_MCP_LICENSED_LAB` to the new positive integer ID in the disposable server's private configuration. A private MU loader may now require the absolute path to `lab/licensed/bootstrap.php`. Do not copy this checkout to the web root, load the synthetic CI plugin or modify a vendor script. These hooks deliberately restrict normal editing on this dedicated installation.
+Run from a private checkout. The CI artifact contains only the standard plugin.
 
-## Exercise and recover
+```sh
+python3 -I tools/package.py
+python3 -I tools/package.py --local-editor
+(cd dist && shasum -a 256 -c *-0.4.0-beta.2.zip.sha256)
+```
 
-Open the canonical admin edit URL or `/?page_id=ID&fb-edit=1` as the designated owner. Use the **Local draft** panel only after it reports readiness. Test a text change, Save Draft, saved Preview, Save & open Live, Live Save and Save & exit. Backend Page Options are fixed. Live supports the layout field only. A verified save consumes the session. Reopen to get a new baseline. Other forms, publishing, independent template changes and autosaves are outside the supported paths.
+1. Install the standard ZIP first. With all scopes absent, verify 27 read-only tools, `draft_write_scope=closed` and no local editor endpoint.
+2. For fresh fixtures only, use the [separate creation procedure](../../docs/LOCAL-DRAFT-WRITER.md) with the designated administrator in an isolated provisioning process. Use distinct signed, confirmed plans consisting of one Flex container, two equal responsive columns and plain Title and Text Block elements. Independently verify author, draft status, active Builder, source and completed creation ledger. Close the creation scope before editing. Keep an unrelated sentinel outside the selection.
+3. Prime each synthetic draft once using its native backend Save Draft before enabling the companion. Compare the native serialization, revision, `_fusion`, `fusion_builder_status=active` and `_wp_page_template=100-width.php`. Stop on unreviewed differences. Use normal native exit and check for any remaining lock. Never force removal.
+4. For each newly provisioned ID only, require success from `add_option('_classic_avada_edit_version_' . $id, '1', '', false)` once via a private local WordPress CLI bootstrap. Never reset an existing row. The engine requires the original creation record, even for an administrator. Do not retrofit markers onto arbitrary pages.
+5. Run `python3 -I tests/integration/editor-generation.py init /absolute/private/generation` using a fresh private path outside the web root, database and every backup. Require a single regular file with mode 0600. Quiesce writers and use the same command with `rotate` on the same locked file following a simulated restore, before allowing requests. Restore detection is an operator procedure.
+6. Install and activate `classic-avada-mcp-local-editor-0.4.0-beta.2.zip` as a regular plugin. Check the default closed state again. Do not load a CI fixture, an old MU adapter or the repository as a plugin.
+7. With all editing sessions closed, add the following definition only in that disposable site's private configuration. Substitute its actual administrator, blog, file and verified draft IDs. Use a strictly increasing list of one to eight positive integers. Leave both draft creation scopes undefined.
 
-Use the [local Playwright client](../../tests/licensed/README.md) for the separate `/?rest_route=/mcp/classic-avada-lab` endpoint. It provides signed structural preview, explicit apply and exact signed revert on that fixture. The 15-minute proof is bound to the actual version, content, metadata, revisions, user, site and external generation. Any lock row blocks MCP, including the owner's or an expired one. Only proceed after an ordinary native exit and an independent check that the lock is gone. Do not delete or bypass a lock.
+```php
+define('CLASSIC_AVADA_MCP_LOCAL_EDIT_SCOPE', [
+    'home' => WP_HOME,
+    'siteurl' => WP_SITEURL,
+    'blog_id' => 1,
+    'user_id' => 1,
+    'page_ids' => [4, 5],
+    'generation_file' => '/absolute/private/generation',
+]);
+```
 
-On a conflict or unknown outcome, **keep the tab open**. Use **Export**, copy the recovery JSON to a private location and open **Review stored draft** in a separate tab. Compare the database and revisions before deciding which edits remain. Never resubmit an ambiguous request. The adapter provides no automatic merge, durable storage or replay. Exported text may be private.
+This control is specific to an unproxied PHP development server. An invalid runtime or scope can refuse requests. Remove the definition offline to close the companion. The editor is deliberately restrictive across this isolated installation. Do not use it as an access-control layer for an ordinary website.
 
-Finish by disabling the loader and removing both local opt-ins. Recheck the default tool inventory and compare independent storage snapshots. Close the browser, stop the isolated services and delete their private data, signed proofs and any temporary licensed copies. Keep only sanitized results.
+## Check the editor
+
+The standard endpoint must still list exactly 27 read-only tools. Use the [private local client](../../tests/licensed/README.md) with the separate `/?rest_route=/mcp/classic-avada-lab` endpoint. Each proof targets a single draft. Preview, compare the actual source and intended result, then explicitly confirm apply or revert. A proof lasts at most 15 minutes and binds the user, site, complete page selection, generation, version and selected storage. Any lock blocks MCP, including an expired or same-user lock. An edit on one selected page does not authorize a different page.
+
+Use the canonical backend URL or `/?page_id=ID&fb-edit=1` on the loopback site. Wait for the Local draft panel. Use one settled text change at a time. The backend holds Page Options fixed. Live allows the reviewed layout field. Save Draft, saved Preview and transitions can persist a draft. A verified save consumes the session. Reopen for another change. Autosaves and independent template writes are blocked. The companion does not support publication, arbitrary attributes, unrelated plugins or direct database writers.
+
+[Optional encrypted recovery](RECOVERY.md) requires a separately retained key. It is off by default. If a response is lost or a conflict occurs, keep the tab open, export privately and compare the stored page, metadata and revisions independently. Never automatically retry. Review recovered work manually. Do not assume the newest visible tab or an exported copy reflects storage.
+
+Finish by closing the local scope and deactivating the companion. Verify default discovery again, compare the protected records, stop all local workers and delete only the disposable installation, database, proofs, private profile, keys and test copies. Preserve licensed originals.

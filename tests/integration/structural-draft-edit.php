@@ -1,14 +1,22 @@
 <?php
 // Own synthetic page, CLI only. Never run on staging or ship in the plugin.
+use AvadaMcp\Foundation\ChangeReceipt;
 use AvadaMcp\Foundation\DraftWriteGate;
+use AvadaMcp\Lab\DraftStore;
 use AvadaMcp\Tests\LocalDraftEditExperiment as Edit;
 
 require_once __DIR__.'/LocalDraftEditExperiment.php';
+require_once dirname(__DIR__,2).'/lab/licensed/DraftStore.php';
 function structural_check($ok,string $message):void {
     if(!$ok){throw new RuntimeException($message);}
 }
 structural_check(PHP_SAPI==='cli'&&defined('WP_CLI')&&WP_CLI===true&&
     DraftWriteGate::mode()==='explicit_local_only'&&!wp_using_ext_object_cache(),'Disposable local CLI required.');
+structural_check(get_parent_class(Edit::class)===get_parent_class(DraftStore::class)
+    &&DraftStore::VERSION_PREFIX!==Edit::VERSION_PREFIX,'Unexpected storage engine or version namespace.');
+foreach(['apply','preview','editor_load','editor_submit','editor_heartbeat'] as $method){
+    structural_check(!method_exists(DraftStore::class,$method),'Synthetic editor method in local package.');
+}
 $admin=get_user_by('login','ci-admin');
 $editor=get_user_by('login','ci-editor');
 structural_check($admin&&$editor,'Missing CI identities.');
@@ -50,6 +58,10 @@ $operations=[
 ];
 $preview=Edit::preview_edits($id,$hash,$operations);
 $proof=$preview['proof'];
+$scope=CLASSIC_AVADA_MCP_LOCAL_DRAFT_SCOPE+['page_ids'=>[$id]];
+structural_check($baseline['scope_hash']===hash('sha256',serialize($scope))&&
+    $proof['snapshot']===ChangeReceipt::snapshot('owned-draft-state-v2',[hash('sha256',serialize($baseline))]),
+    'Signed snapshot omitted the normalized edit scope.');
 $expected=str_replace(['size="2"',$rich],['size="3"',$updated],$original);
 structural_check(!$preview['persisted']&&count($preview['changes'])===2&&hash('sha256',$expected)===$proof['after_hash']
     &&!isset($proof['confirm_edit'])&&!isset($proof['source']),'Preview did not describe the exact proposed change.');
@@ -87,6 +99,11 @@ $keep=static fn()=>count($baseline['revisions'])+$preview['new_revisions'];
 add_filter('wp_revisions_to_keep',$keep);
 structural_check(Edit::apply_edits($proof,true)['reason']==='revision_retention_insufficient','No undo slot reserved.');
 remove_filter('wp_revisions_to_keep',$keep);
+$interrupt=static function():void{throw new RuntimeException('private_hook_detail');};
+add_action('classic_avada_before_draft_lock',$interrupt);
+try{$refused=Edit::apply_edits($proof,true);}
+finally{remove_action('classic_avada_before_draft_lock',$interrupt);}
+structural_check($refused===['status'=>'refused','reason'=>'draft_save_interrupted'],'Callback details disclosed.');
 structural_check(Edit::native_snapshot($id)===$baseline,'Preview or refused operation changed storage.');
 
 // A hook changes Page Options after native persistence. The first-save
@@ -100,9 +117,24 @@ finally{remove_action('save_post_page',$mutate);}
 structural_check($rolled['status']==='rolled_back'&&$rolled['reason']==='unexpected_metadata_or_settings_changed'
     &&Edit::native_snapshot($id)===$baseline,'Rollback did not restore the original state.');
 
+$changeDate=static function($data,$postarr,$raw,$update)use($id){
+    if($update&&(int)($raw['ID']??0)===$id){$data['post_date']='2036-07-01 02:00:00';}
+    return $data;
+};
+add_filter('wp_insert_post_data',$changeDate,99,4);
+try{$rolled=Edit::apply_edits($proof,true);}
+finally{remove_filter('wp_insert_post_data',$changeDate,99);}
+structural_check($rolled['status']==='rolled_back'&&$rolled['reason']==='native_preinsert_identity_changed'
+    &&$rolled['selected_storage_verified']&&Edit::native_snapshot($id)===$baseline,'Draft date override survived.');
+
 // JSON object property order is immaterial, while operation order is signed.
 $proof['operations'][0]=array_reverse($proof['operations'][0],true);
-$result=Edit::apply_edits($proof,true);
+$events=[];
+$observe=static function(...$args)use(&$events):void{$events[]=$args;};
+add_action('classic_avada_before_draft_lock',$observe,10,10);
+try{$result=Edit::apply_edits($proof,true);}
+finally{remove_action('classic_avada_before_draft_lock',$observe);}
+structural_check($events===[[$id]],'Draft lock notification must carry only the page ID.');
 structural_check($result['status']==='updated'&&$result['version']===2&&get_post($id)->post_content===$expected,
     'Batch update failed: '.($result['reason']??'result mismatch'));
 $saved=Edit::native_snapshot($id);

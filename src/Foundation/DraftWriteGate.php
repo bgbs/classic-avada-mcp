@@ -12,7 +12,7 @@ final class DraftWriteGate {
     public const BACKUP_MAX_AGE=86400;
 
     public static function mode():string {
-        if(!function_exists('wp_get_environment_type')||is_multisite()){return 'closed';}
+        if(defined('CLASSIC_AVADA_MCP_LOCAL_EDIT_SCOPE')||!function_exists('wp_get_environment_type')||is_multisite()){return 'closed';}
         // Simultaneous definitions indicate an ambiguous operator setup.
         if(defined('CLASSIC_AVADA_MCP_LOCAL_DRAFT_SCOPE')&&defined('CLASSIC_AVADA_MCP_STAGING_DRAFT_GRANT')){return 'closed';}
         if(wp_get_environment_type()==='local'&&defined('CLASSIC_AVADA_MCP_LOCAL_DRAFT_SCOPE')){

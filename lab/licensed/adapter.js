@@ -22,6 +22,7 @@
   const unknown = 'Save outcome unknown. Keep this tab open, export both copies and compare with the stored draft. No automatic retry.';
   const limit = 131072;
   let newerInput = false, earlyInput = false;
+  let recovery, verifiedSubmission;
   let initial, acknowledged, pending, submitted, blocked = false, unresolved = false;
   let revision = 0, lastInput = 0, mounted = false, ready = false, captureFailed = false;
   let lastState, hydrationStart, inputRevision = 0, statusText = 'Waiting for the licensed editor…';
@@ -33,7 +34,7 @@
     '<div><button type="button" id="ca-save">Save draft</button>' +
     '<button type="button" id="ca-exit"></button><button type="button" id="ca-export">Export</button>' +
     '<button type="button" id="ca-review">Review stored draft</button></div>' +
-    '<textarea id="ca-copy" aria-label="Copy local work" readonly hidden></textarea>';
+    '<textarea id="ca-copy" aria-label="Copy local work" autocomplete="off" readonly hidden></textarea>';
   const ui = id => $('#' + id, panel);
   ui('ca-exit').textContent = live ? 'Save & exit' : 'Save & open Live';
 
@@ -117,7 +118,7 @@
     return earlyInput || newerInput || captureFailed || (ready && (acknowledged !== lastState || modalOpen() ||
       (live && window.FusionApp?.hasContentChanged())));
   }
-  function protectedWork() { return !!(dirty() || pending || unresolved); }
+  function protectedWork() { return !!(dirty() || pending || unresolved || recovery?.unfinished); }
   function sizeProblem(value) {
     if (typeof value !== 'string') return 'Missing Builder source.';
     const raw = bytes(value);
@@ -169,6 +170,8 @@
       captureFailed = true;
       reason = 'Cannot read the full editor state. Finish the open edit or export before leaving.';
     }
+    recovery?.sync([revision,newerInput,earlyInput,unresolved].join('/'),ready && !captureFailed,!!pending);
+    if (recovery?.unavailable) reason = 'Waiting for encrypted recovery. Saving is paused.';
     panel.dataset.ready = String(ready);
     panel.dataset.dirty = String(!!dirty());
     panel.dataset.pending = String(!!pending);
@@ -192,15 +195,21 @@
     if (pending?.sent) unresolved = true;
     render(reason);
   }
-  function exportWork() {
+  function localWork(strict = false) {
     let current;
     try { current = capture(); }
-    catch { current = { lastReadable: lastState && JSON.parse(lastState), source: $('#content')?.value }; }
-    const result = { current, controls: recoverControls(), earlyInput, newerInput,
-      baseline, unresolvedOutcome: unresolved || !!pending?.sent,
-      submittedWithoutVerifiedOutcome: (unresolved || pending?.sent) ? submitted : null };
+    catch (error) {
+      if (strict) throw error;
+      current = { lastReadable: lastState && JSON.parse(lastState), source: $('#content')?.value };
+    }
+    const unknownOutcome = unresolved || !!pending?.sent || !!pending?.checkpointing;
+    return { current, controls: recoverControls(), earlyInput, newerInput,
+      baseline, unresolvedOutcome: unknownOutcome, verifiedSubmission,
+      submittedWithoutVerifiedOutcome: unknownOutcome ? submitted : null };
+  }
+  function exportWork() {
     const area = ui('ca-copy');
-    area.value = JSON.stringify(result, null, 2);
+    area.value = JSON.stringify(localWork(), null, 2);
     area.hidden = false;
     area.focus();
     area.select();
@@ -296,7 +305,7 @@
   }
 
   async function submit(mode) {
-    if (!ready || blocked || pending) return;
+    if (!ready || blocked || pending || recovery?.unavailable) return;
     const operation = { id: crypto.randomUUID().replaceAll('-', ''), sent: false, inputRevision };
     pending = operation;
     render('Checking draft…');
@@ -327,6 +336,17 @@
       body.set('ca_intent',send.intent);
       const endpoint = local(live ? cfg.ajaxUrl : $('#post').getAttribute('action'));
       submitted = { ...send.current, content: send.content };
+      if (recovery?.enabled) {
+        // A crash anywhere after this checkpoint is ambiguous. Wait for
+        // its strict transaction, then compare the live form again.
+        operation.checkpointing = true;
+        if (!await recovery.persist()) throw Error('Encrypted checkpoint failed. Nothing was submitted.');
+        capture();
+        if (blocked || revision !== generation || lastState !== sentState) {
+          throw Error('The form changed during recovery. Nothing was submitted.');
+        }
+        operation.checkpointing = false;
+      }
       operation.sent = true;
       render('Saving draft…');
       const controller = new AbortController();
@@ -348,6 +368,11 @@
       operation.sent = false;
       blocked = true;
       acknowledged = sentState;
+      verifiedSubmission = submitted;
+      if (recovery?.enabled && !await recovery.persist()) {
+        render('WordPress verified the save. Encrypted recovery could not record the outcome. Export before leaving.');
+        return;
+      }
       capture();
       const unchanged = revision === generation && lastState === sentState;
       if (!unchanged) newerInput = true;
@@ -370,6 +395,12 @@
       if (operation.sent) freeze(unknown);
       else if (!blocked) render(error.message);
     } finally {
+      if (operation.checkpointing && recovery?.enabled) {
+        // No dispatch occurred. A failed second checkpoint leaves a
+        // conservative "unknown" record, never a false success.
+        operation.checkpointing = false;
+        await recovery.persist();
+      }
       if (pending === operation) pending = null;
       render();
     }
@@ -412,7 +443,8 @@
     },true);
     root.addEventListener('keydown', event => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-        stop(event); void submit('save');
+        stop(event);
+        if (!event.target.closest?.('#ca-recovery-panel')) void submit('save');
       }
     }, true);
     if (root !== document && live) root.addEventListener('click', event => {
@@ -476,6 +508,13 @@
     if (!mounted) {
       mounted = true;
       document.body.append(panel);
+      if (window.ClassicAvadaRecovery && cfg.recoveryScope) {
+        try {
+          recovery = window.ClassicAvadaRecovery.mount(panel, {
+            scope:cfg.recoveryScope, generation:token.generation, version:token.version, mode:cfg.mode
+          }, () => localWork(true));
+        } catch { panel.dataset.recovery = 'unavailable'; }
+      }
       ui('ca-export').onclick = exportWork;
       ui('ca-save').onclick = () => submit('save');
       ui('ca-exit').onclick = () => submit(live ? 'exit' : 'transition');

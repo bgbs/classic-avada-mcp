@@ -3,12 +3,12 @@ declare(strict_types=1);
 
 namespace AvadaMcp\Lab;
 
-use AvadaMcp\Tests\LocalDraftEditExperiment as Edit;
+use AvadaMcp\Lab\DraftStore as Edit;
 use RuntimeException;
 use Throwable;
 
 /**
- * One owned page on the isolated PHP server only. The ordinary WP/Avada
+ * One selected page per operation on the isolated PHP server only. The ordinary WP/Avada
  * callbacks still perform authorization, sanitization and persistence.
  * Start before admin_init, consume only the two reviewed terminal responses.
  */
@@ -18,7 +18,7 @@ final class Guard {
     private static array $before, $intent, $token, $outcomes = [];
     private static string $request, $intentHash;
     private static bool $committing = false;
-    private static int $buffer = 0;
+    private static int $buffer = 0, $writing = 0;
 
     private static function check(bool $ok, string $code): void {
         if (!$ok) {
@@ -31,9 +31,8 @@ final class Guard {
         self::check($wpdb->query($statement) !== false && !$wpdb->last_error, 'transaction_error');
     }
 
-    private static function begin(): array {
+    private static function begin(int $id, bool $save = false): array {
         global $wpdb;
-        $id = CLASSIC_AVADA_MCP_LICENSED_LAB;
         self::check(Runtime::permitted($id), 'unsupported_runtime');
         self::$generation = Runtime::holdGeneration();
         self::check($wpdb->get_var("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE()
@@ -43,8 +42,12 @@ final class Guard {
         self::$transaction = true;
         register_shutdown_function([self::class, 'rollback']);
         self::sql('SAVEPOINT ca_native');
+        if ($save) {
+            do_action('classic_avada_before_draft_lock', $id);
+        }
+        $state = Edit::native_snapshot($id, true);
         clean_post_cache($id);
-        return Edit::native_snapshot($id, true);
+        return $state;
     }
 
     private static function commit(): void {
@@ -64,7 +67,7 @@ final class Guard {
             if (self::$buffer && isset(self::$before)) {
                 // A successful ROLLBACK alone cannot establish what a hook
                 // already committed. Require a fresh check after dispatch.
-                $id = CLASSIC_AVADA_MCP_LICENSED_LAB;
+                $id = self::$writing;
                 return Edit::native_snapshot($id) === self::$before &&
                     get_post($id)->post_content === self::$before['post']['post_content'];
             }
@@ -75,6 +78,7 @@ final class Guard {
     }
 
     private static function respond(array $data, int $status): never {
+        self::$writing = 0;
         while (self::$buffer && ob_get_level() >= self::$buffer) {
             ob_end_clean();
         }
@@ -90,7 +94,9 @@ final class Guard {
 
     private static function refuse(Throwable $e): never {
         $verified = self::rollback();
-        $code = $e instanceof RuntimeException && preg_match('/^[a-z_]{2,60}$/D', $e->getMessage())
+        $internal = $e instanceof DraftStorageError || in_array($e->getFile(),
+            [__FILE__, __DIR__.'/Runtime.php'], true);
+        $code = $internal && $e instanceof RuntimeException && preg_match('/^[a-z_]{2,60}$/D', $e->getMessage())
             ? $e->getMessage() : 'review_required';
         if (self::$committing || !$verified) {
             self::respond(['status'=>'needs_review','reason'=>'unverified_persistence'], 503);
@@ -98,16 +104,79 @@ final class Guard {
         self::respond(['status'=>'conflict','reason'=>$code,'message'=>Edit::CONFLICT], 409);
     }
 
-    public static function route(): void {
-        global $pagenow;
-        $id = CLASSIC_AVADA_MCP_LICENSED_LAB;
-        add_filter('rest_pre_dispatch', static function ($result, $server, $request) use ($id) {
-            if (!in_array($request->get_method(), ['GET','HEAD','OPTIONS'], true)
-                && preg_match('~^/wp/v2/pages/0*'.$id.'(?:/|$)~i', $request->get_route())) {
+    /** The signed operation and native form each cover exactly one page. */
+    public static function command(int $id, callable $run): mixed {
+        self::check(!self::$writing && Runtime::permitted($id), 'invalid_target');
+        self::$writing = $id;
+        try {
+            return $run();
+        } finally {
+            self::$writing = 0;
+        }
+    }
+
+    private static function protectedPost(int $id): bool {
+        if (!$id) {
+            return false;
+        }
+        $parent = wp_is_post_revision($id);
+        return Runtime::selected($parent ?: $id);
+    }
+
+    /** Deny unreviewed WordPress edit paths before an enrolled parent can change. */
+    private static function barriers(): void {
+        add_action('shutdown', static function () {
+            // WP runs shutdown callbacks before PHP's registered shutdown handlers.
+            self::rollback();
+            self::$writing = 0;
+        }, PHP_INT_MIN);
+        add_filter('rest_pre_dispatch', static function ($result, $server, $request) {
+            if (!in_array($request->get_method(), ['GET','HEAD','OPTIONS'], true) &&
+                preg_match('~^/wp/v2/pages/([0-9]+)(?:/|$)~i', $request->get_route(), $matches) &&
+                Runtime::selected((int) $matches[1])) {
                 return new \WP_Error('guarded_draft', Edit::CONFLICT, ['status'=>409]);
             }
             return $result;
         }, PHP_INT_MIN, 3);
+        foreach (['pre_delete_post','pre_trash_post'] as $hook) {
+            add_filter($hook, static function ($result, $post) {
+                return self::protectedPost((int) $post->ID) ? false : $result;
+            }, PHP_INT_MAX, 2);
+        }
+        add_filter('wp_insert_post_empty_content', static function ($empty, $post) {
+            $id = (int) ($post['ID'] ?? 0);
+            $parent = (int) ($post['post_parent'] ?? 0);
+            if (($post['post_type'] ?? '') === 'revision' && Runtime::selected($parent)) {
+                // Never replace a previous revision, including a stale autosave.
+                return $id || self::$writing !== $parent || $empty;
+            }
+            return (self::protectedPost($id) && $id !== self::$writing) || $empty;
+        }, PHP_INT_MAX, 2);
+        foreach (['update','delete'] as $method) {
+            add_filter($method.'_post_metadata_by_mid', static function ($result, $mid) {
+                $meta = get_metadata_by_mid('post', $mid);
+                $id = (int) ($meta->post_id ?? 0);
+                if (self::protectedPost($id) && (wp_is_post_revision($id) ?: $id) !== self::$writing) {
+                    return false;
+                }
+                return $result;
+            }, PHP_INT_MAX, 2);
+        }
+        foreach (['add','update','delete'] as $method) {
+            add_filter($method.'_post_metadata', static function ($result, $id, $key) {
+                $id = (int) $id;
+                if ($key !== '_edit_lock' && self::protectedPost($id)
+                    && (wp_is_post_revision($id) ?: $id) !== self::$writing) {
+                    return false;
+                }
+                return $result;
+            }, PHP_INT_MAX, 3);
+        }
+    }
+
+    public static function route(): void {
+        global $pagenow;
+        self::barriers();
         try {
             $action = $_REQUEST['action'] ?? '';
             $posted = $_SERVER['REQUEST_METHOD'] === 'POST';
@@ -125,12 +194,16 @@ final class Guard {
             if ($pagenow === 'post.php' && is_admin()) {
                 if ($posted || $action === 'editpost') {
                     self::save('backend');
-                } elseif ((int) ($_GET['post'] ?? 0) === $id) {
+                } elseif (Runtime::selected((int) ($_GET['post'] ?? 0))) {
                     self::check($action === 'edit', 'unsupported_route');
-                    self::open('backend');
+                    self::open('backend', (int) $_GET['post']);
                 }
-            } elseif (!$posted && isset($_GET['fb-edit']) && (int) ($_GET['page_id'] ?? 0) === $id) {
-                self::open('live');
+            } elseif (!$posted && isset($_GET['fb-edit']) && Runtime::selected((int) ($_GET['page_id'] ?? 0))) {
+                self::open('live', (int) $_GET['page_id']);
+            } elseif (is_admin() && (($pagenow === 'revision.php' && $action === 'restore')
+                || ($pagenow === 'edit.php' && ($posted || array_intersect(['edit','trash','delete'],
+                    [$action, $_REQUEST['action2'] ?? '']))))) {
+                throw new RuntimeException('unsupported_route');
             }
         } catch (Throwable $e) {
             self::refuse($e);
@@ -144,9 +217,10 @@ final class Guard {
         if (!$wp && !$live) {
             return;
         }
-        self::check(!($wp && $live) && (string) ($wp ?: $live) === (string) CLASSIC_AVADA_MCP_LICENSED_LAB,
+        $id = (int) ($wp ?: $live);
+        self::check(!($wp && $live) && (string) ($wp ?: $live) === (string) $id && Runtime::selected($id),
             'lock_target');
-        $state = self::begin();
+        $state = self::begin($id);
         Runtime::verify($state, $live ? 'live' : 'backend', json_decode($data['ca_token'] ?? '', true) ?: []);
         self::commit();
         // Continue with the original WordPress nonce checks and lock renewal.
@@ -162,11 +236,11 @@ final class Guard {
         return $options;
     }
 
-    private static function open(string $mode): void {
-        $id = CLASSIC_AVADA_MCP_LICENSED_LAB;
-        $state = self::begin();
+    private static function open(string $mode, int $id): void {
+        $state = self::begin($id);
         $options = self::options($state);
         $cfg = ['mode'=>$mode, 'token'=>Runtime::token($state, $mode),
+            'recoveryScope'=>hash('sha256', wp_json_encode([WP_HOME, get_current_blog_id(), get_current_user_id(), $id])),
             'baseline'=>['content'=>$state['post']['post_content'], 'template'=>'100-width.php',
                 'builderStatus'=>'active','layout'=>$options['layout'] ?? 'default'],
             'ajaxUrl'=>admin_url('admin-ajax.php'), 'editUrl'=>admin_url("post.php?post=$id&action=edit"),
@@ -189,6 +263,7 @@ final class Guard {
                 echo '<style>', file_get_contents(__DIR__.'/adapter.css'), '</style>',
                     '<script>window.ClassicAvadaLab=', wp_json_encode($cfg, JSON_HEX_TAG | JSON_HEX_AMP), ';',
                     file_get_contents(__DIR__.'/source-coverage.js'),
+                    file_get_contents(__DIR__.'/recovery.js'),
                     file_get_contents(__DIR__.'/adapter.js'), '</script>';
             } catch (Throwable $e) {
                 self::refuse($e);
@@ -201,8 +276,8 @@ final class Guard {
     }
 
     private static function save(string $mode): void {
-        $id = CLASSIC_AVADA_MCP_LICENSED_LAB;
         $p = wp_unslash($_POST);
+        $id = (int) ($p[$mode === 'live' ? 'post_id' : 'post_ID'] ?? 0);
         self::check($_SERVER['REQUEST_METHOD'] === 'POST' && !$_GET &&
             ($_SERVER['HTTP_ORIGIN'] ?? '') === WP_HOME &&
             preg_match('/^[0-9a-f]{32}$/D', $p['ca_request'] ?? '') === 1 &&
@@ -211,7 +286,7 @@ final class Guard {
         self::check(!$_FILES, 'unexpected_upload');
         self::$request = $p['ca_request'];
         self::$token = json_decode($p['ca_token'] ?? '', true) ?: [];
-        self::$before = self::begin();
+        self::$before = self::begin($id, true);
         Runtime::verify(self::$before, $mode, self::$token);
         require_once ABSPATH.'wp-admin/includes/post.php';
         self::check(!wp_check_post_lock($id), 'locked');
@@ -287,6 +362,7 @@ final class Guard {
             self::check((bool) self::$outcomes, 'empty_live_save');
             add_filter('wp_die_ajax_handler', static fn() => [self::class,'liveDone'], PHP_INT_MAX);
         }
+        self::$writing = $id;
         ob_start();
         self::$buffer = ob_get_level();
     }
@@ -319,7 +395,7 @@ final class Guard {
         try {
             parse_str((string) wp_parse_url($location, PHP_URL_QUERY), $params);
             self::check($status === 302 && wp_parse_url($location, PHP_URL_PATH) === '/wp-admin/post.php'
-                && ($params['post'] ?? '') === (string) CLASSIC_AVADA_MCP_LICENSED_LAB
+                && ($params['post'] ?? '') === (string) self::$writing
                 && ($params['action'] ?? '') === 'edit', 'unexpected_redirect');
             self::finish();
         } catch (Throwable $e) {
@@ -345,7 +421,7 @@ final class Guard {
     }
 
     private static function finish(): never {
-        $id = CLASSIC_AVADA_MCP_LICENSED_LAB;
+        $id = self::$writing;
         $after = Edit::native_snapshot($id, true);
         self::verifySave($after);
         $expected = Edit::advance_native_version($id, $after);
@@ -377,7 +453,7 @@ final class Guard {
             $expected[$key] = $post[$key];
         }
         self::check($expected === $post, 'parent_changed');
-        foreach (['settings','record','version','generation'] as $key) {
+        foreach (['settings','record','version','generation','scope_hash'] as $key) {
             self::check($before[$key] === $after[$key], 'protected_state_changed');
         }
         $fixed = static fn($s) => array_values(array_filter($s['meta'],

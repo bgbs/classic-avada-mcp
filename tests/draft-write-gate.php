@@ -4,6 +4,7 @@ use AvadaMcp\Foundation\DraftWriteGate;
 require __DIR__.'/../src/Foundation/DraftWriteGate.php';
 $mode=$argv[1]??'local';
 $GLOBALS['mode']=$mode;
+if($mode==='editing'){define('CLASSIC_AVADA_MCP_LOCAL_EDIT_SCOPE',[]);}
 if($mode!=='unset'){
     define('CLASSIC_AVADA_MCP_LOCAL_DRAFT_SCOPE',[
         'home'=>$mode==='hosted'?'https://example.invalid':'http://127.0.0.1:8089',

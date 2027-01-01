@@ -1,8 +1,8 @@
 # Classic Avada MCP roadmap
 
-**Current milestone — 0.4.0-beta.1** · [Installation and beta limits](../README.md) · [Licensed local results](testing/LICENSED-EDITOR-BETA.md)
+**Current milestone — 0.4.0-beta.2** · [Installation and beta limits](../README.md) · [Licensed local results](testing/LICENSED-EDITOR-BETA2.md)
 
-The versioned stages below describe the larger project. Some later-stage previews are already available in this beta. Existing-page editing is available only in the separate disposable lab.
+The versioned stages below describe the larger project. Some later-stage previews are already available in this beta. Existing-page editing is available only in the separate local companion on selected disposable drafts.
 
 ## Baseline
 

@@ -36,13 +36,13 @@ function refused(callable $test, string $reason): void {
 }
 
 check_guard(!Runtime::local());
-DraftCommands::boot(static fn() => throw new RuntimeException('Unexpected CLI registration.'));
+DraftCommands::boot();
 $GLOBALS['lab_owner'] = 1;
 $state = [
     'post'=>['ID'=>'42','post_content'=>'original','post_status'=>'draft',
         'post_date'=>'1','post_date_gmt'=>'1','post_modified'=>'1','post_modified_gmt'=>'1'],
     'version'=>['option_value'=>'1'],
-    'generation'=>bin2hex(random_bytes(32)),
+    'generation'=>bin2hex(random_bytes(32)), 'scope_hash'=>hash('sha256','local'),
     'meta'=>[
         ['meta_key'=>'_edit_lock','meta_value'=>'first'],
         ['meta_key'=>'_fusion','meta_value'=>serialize(['layout'=>'boxed'])],
@@ -69,7 +69,7 @@ refused(static fn() => Runtime::verify($state, 'live', $proof), 'stale_load');
 $GLOBALS['lab_owner'] = 1;
 foreach ([
     ['post'=>['post_content'=>'changed']], ['version'=>['option_value'=>'2']],
-    ['generation'=>bin2hex(random_bytes(32))], ['settings'=>['changed']], ['record'=>['changed']],
+    ['generation'=>bin2hex(random_bytes(32))], ['scope_hash'=>hash('sha256','changed')], ['settings'=>['changed']], ['record'=>['changed']],
     ['meta'=>[['meta_value'=>serialize(['layout'=>'wide'])]]], ['meta'=>[1=>['meta_value'=>'default']]],
     ['meta'=>[2=>['meta_value'=>'inactive']]], ['revisions'=>[['ID'=>'43']]], ['revision_meta'=>['changed']],
 ] as $change) {
