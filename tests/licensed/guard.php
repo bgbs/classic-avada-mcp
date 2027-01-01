@@ -36,6 +36,9 @@ function refused(callable $test, string $reason): void {
 }
 
 check_guard(!Runtime::local());
+if (isset($argv[1]) && extension_loaded('Zend OPcache')) {
+    check_guard(Runtime::uncached() === ($argv[1] === 'uncached'));
+}
 DraftCommands::boot();
 $GLOBALS['lab_owner'] = 1;
 $state = [

@@ -1,8 +1,8 @@
 # Licensed editor integration handoff
 
-**Beta checkpoint** — [Runtime observation](testing/LICENSED-EDITOR-RUNTIME.md) · [Measured local acceptance and remaining gaps](testing/LICENSED-EDITOR-BETA.md) · [Repository-only lab](../lab/licensed/README.md)
+**Beta 2 checkpoint** — [Runtime observation](testing/LICENSED-EDITOR-RUNTIME.md) · [Measured local acceptance and remaining gaps](testing/LICENSED-EDITOR-BETA2.md) · [Local companion](../lab/licensed/README.md)
 
-The following sections preserve the original phased assignment. The subsequent local beta authorization covered one isolated fixture at a time. The default ZIP contains no existing-draft server or native editing adapter.
+The following sections preserve the original phased assignment. The [first local beta](testing/LICENSED-EDITOR-BETA.md) covered one isolated fixture at a time. Beta 2 tested two owned drafts with concurrent local workers. The default ZIP contains no existing-draft server or native editing adapter.
 
 ## Purpose and isolation
 

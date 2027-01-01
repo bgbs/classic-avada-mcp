@@ -1,8 +1,8 @@
 # Existing-draft editing
 
-**Local beta** — [Licensed checks](testing/LICENSED-EDITOR-BETA.md) · [Single-draft setup](../lab/licensed/README.md) · [Authenticated test client](../tests/licensed/README.md)
+**Beta 2** — [Licensed checks](testing/LICENSED-EDITOR-BETA2.md) · [Local companion setup](../lab/licensed/README.md) · [Authenticated test client](../tests/licensed/README.md)
 
-The repository now has a separate loopback lab server and a scoped adapter for the licensed backend and Live Builder. The standard plugin excludes both. The earlier experiments below explain the CI coverage and design decisions.
+The local companion supports selected ledger-owned drafts with a signed proposal per operation. The licensed backend and Live Builder adapter shares the transaction engine with CI and offers [optional encrypted recovery](../lab/licensed/RECOVERY.md). The editor requires an uncached loopback development server. Quiesce requests and close all tabs before removing the scope. The standard plugin excludes both. The earlier experiments below explain the CI coverage and design decisions.
 
 The new signed edit proof binds a proposed list of up to 20 structural operations, the original byte offsets, source hash, page state and expected output. The laboratory client performs a single Title replacement. The integration tests also cover Title size, Text Block updates, insertion, moves, duplication and removal on supported structures. Styled elements have narrower rules. Neither the proof nor an existing page ID authorizes arbitrary shortcode submission.
 

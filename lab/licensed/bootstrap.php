@@ -12,7 +12,19 @@ declare(strict_types=1);
 
 namespace AvadaMcp\Lab;
 
-if (!defined('ABSPATH') || !defined('CLASSIC_AVADA_MCP_LOCAL_EDIT_SCOPE') || PHP_SAPI !== 'cli-server') {
+if (!defined('ABSPATH')) {
+    return;
+}
+if (!defined('CLASSIC_AVADA_MCP_LOCAL_EDIT_SCOPE') || PHP_SAPI !== 'cli-server') {
+    // A tab opened while enabled may outlive its grant. Do not pass its
+    // protected form, AJAX save or heartbeat on to an unguarded WP handler.
+    if (isset($_POST['ca_request']) || isset($_POST['ca_token']) || isset($_POST['ca_intent'])
+        || isset($_POST['ca_mode']) || isset($_POST['data']['ca_token'])) {
+        http_response_code(409);
+        header('Content-Type: application/json; charset=UTF-8');
+        echo '{"status":"conflict","reason":"editor_scope_closed"}';
+        exit;
+    }
     return;
 }
 require_once __DIR__ . '/Runtime.php';

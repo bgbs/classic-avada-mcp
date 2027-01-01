@@ -1,6 +1,6 @@
 # Development notes
 
-For the 0.4.0-beta.1 package, use the [current installation guide](../README.md) and [licensed test report](testing/LICENSED-EDITOR-BETA.md). The [separate licensed lab](../lab/licensed/README.md) is excluded from the ZIP.
+For the 0.4.0-beta.2 package, use the [current installation guide](../README.md) and [licensed test report](testing/LICENSED-EDITOR-BETA2.md). The [local editor](../lab/licensed/README.md) is a separate build. The standard ZIP excludes it.
 
 ## Historical alpha.8 notes on local draft creation
 

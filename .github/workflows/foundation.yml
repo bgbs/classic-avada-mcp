@@ -54,7 +54,11 @@ jobs:
           node tests/integration/editor-transition-client-test.mjs
       - name: Check isolated licensed adapter contracts without commercial dependencies
         run: |
-          php tests/licensed/guard.php
+          php -d opcache.enable=0 tests/licensed/guard.php uncached
+          php -d opcache.enable=1 tests/licensed/guard.php cached
+          for mode in ordinary native live heartbeat; do
+            php tests/licensed/bootstrap.php "$mode"
+          done
           for mode in valid empty duplicate unordered noninteger zero oversized nonlist extra invalid_user wrong_site relative bad_port remote; do
             php tests/licensed/scope.php "$mode"
           done

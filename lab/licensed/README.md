@@ -4,7 +4,7 @@ This optional companion supports a short list of owned, unpublished test drafts 
 
 ## Isolate the installation
 
-Use a new WordPress 7.2 single site, fresh salts, synthetic users and data, private InnoDB database and no external object cache. Use PHP's development server on `127.0.0.1` with an unused port above 1023. Set the WordPress environment to `local`. Set both `WP_HOME` and `WP_SITEURL` and both stored origins to the same exact loopback origin, including the port. Do not share the port or proxy the site. Block outbound browser requests, HTTP and mail. Disable cron. Keep the repository, configuration, generation file, keys and private test controls outside the document root.
+Use a new WordPress 7.2 single site, fresh salts, synthetic users and data, private InnoDB database and no external object cache. Start PHP with `php -d opcache.enable=0 -S 127.0.0.1:PORT -t /absolute/document-root`. Verify that the server runtime has no active OPcache. The CLI setting alone does not disable it on the development server. Use the development server on `127.0.0.1` with an unused port above 1023. Set the WordPress environment to `local`. Set both `WP_HOME` and `WP_SITEURL` and both stored origins to the same exact loopback origin, including the port. Do not share the port or proxy the site. Block outbound browser requests, HTTP and mail. Disable cron. Keep the repository, configuration, generation file, keys and private test controls outside the document root.
 
 Use unmodified Avada 7.17.3 as the parent theme. The only active regular plugins during editing must be Builder 3.17.3, Core 5.17.3, official MCP Adapter 0.7.4, Classic Avada MCP Beta 2 and this same-version companion. The [41 reviewed hashes](reviewed.json) cover selected files under the theme (`T/`), Builder (`B/`), Core (`C/`) and WordPress. Verify the full installation separately. An unknown build needs its own review. Unreviewed MU plugins, database hooks, external services or shared caches can violate the transaction assumptions.
 
@@ -37,7 +37,7 @@ define('CLASSIC_AVADA_MCP_LOCAL_EDIT_SCOPE', [
 ]);
 ```
 
-This control is specific to an unproxied PHP development server. An invalid runtime or scope can refuse requests. Remove the definition offline to close the companion. The editor is deliberately restrictive across this isolated installation. Do not use it as an access-control layer for an ordinary website.
+This control is specific to an unproxied PHP development server. An invalid runtime or scope can refuse requests. To close the companion, quiesce in-flight requests, stop the development server, remove the definition and restart. Check for an absent endpoint before deactivating. While active with the scope removed, the companion refuses old tagged submissions. Close every editor tab before uninstalling or deactivating it. The editor is deliberately restrictive across this isolated installation. Do not use it as an access-control layer for an ordinary website.
 
 ## Check the editor
 

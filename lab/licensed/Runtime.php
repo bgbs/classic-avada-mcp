@@ -39,9 +39,21 @@ final class Runtime {
         return in_array($id, self::scope()['page_ids'] ?? [], true);
     }
 
+    public static function uncached(): bool {
+        // The development server can cache wp-config.php and included grants
+        // even with opcache.enable_cli=0. A revalidation delay can keep an
+        // old write grant alive. Require the process-wide cache to be off.
+        if (!extension_loaded('Zend OPcache')) {
+            return true;
+        }
+        $enabled = ini_get('opcache.enable');
+        return ($enabled === '0' || $enabled === '') &&
+            function_exists('opcache_get_status') && @opcache_get_status(false) === false;
+    }
+
     public static function local(): bool {
         $s = self::scope();
-        return $s && PHP_SAPI === 'cli-server'
+        return $s && PHP_SAPI === 'cli-server' && self::uncached()
             && ($_SERVER['REMOTE_ADDR'] ?? '') === '127.0.0.1'
             && ($_SERVER['SERVER_NAME'] ?? '') === '127.0.0.1'
             && !isset($_SERVER['HTTP_FORWARDED']) && !isset($_SERVER['HTTP_X_FORWARDED_FOR'])
