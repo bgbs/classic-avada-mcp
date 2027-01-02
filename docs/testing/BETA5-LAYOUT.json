@@ -1,0 +1,112 @@
+{
+  "title": "A native layout study",
+  "layout": "responsive",
+  "containers": [
+    {
+      "widths": {
+        "large": ["2_3", "1_3"],
+        "medium": ["1_2", "1_2"],
+        "small": ["1_1", "1_1"]
+      },
+      "design": [
+        { "attribute": "padding_top", "value": "52px" },
+        { "attribute": "padding_top_medium", "value": "36px" },
+        { "attribute": "padding_top_small", "value": "18px" },
+        { "attribute": "padding_bottom", "value": "32px" },
+        { "attribute": "background_color", "value": "#f1f5fa" }
+      ],
+      "columns": [
+        {
+          "design": [
+            { "attribute": "padding_left", "value": "18px" },
+            { "attribute": "padding_left_small", "value": "8px" }
+          ],
+          "elements": [
+            {
+              "kind": "title",
+              "size": "2",
+              "content": "A coastal walk",
+              "design": [
+                { "attribute": "font_size", "value": "36px" },
+                { "attribute": "line_height", "value": "1.3" },
+                { "attribute": "letter_spacing", "value": "1.5px" },
+                { "attribute": "text_transform", "value": "uppercase" },
+                { "attribute": "text_color", "value": "#102d42" }
+              ]
+            },
+            {
+              "kind": "text",
+              "format": "rich",
+              "content": "<p>Join the <strong>early walk</strong> along the bay.</p>",
+              "design": [
+                { "attribute": "font_size", "value": "18px" },
+                { "attribute": "line_height", "value": "1.5" },
+                { "attribute": "letter_spacing", "value": "0.5px" },
+                { "attribute": "text_transform", "value": "none" },
+                { "attribute": "margin_bottom_small", "value": "16px" }
+              ]
+            },
+            {
+              "kind": "button",
+              "content": "See details",
+              "anchor": "#details",
+              "design": [
+                { "attribute": "font_size", "value": "16px" },
+                { "attribute": "line_height", "value": "1.4" },
+                { "attribute": "letter_spacing", "value": "1px" },
+                { "attribute": "text_transform", "value": "capitalize" },
+                { "attribute": "padding_top", "value": "14px" },
+                { "attribute": "padding_top_small", "value": "10px" }
+              ]
+            }
+          ]
+        },
+        {
+          "elements": [
+            {
+              "kind": "alert",
+              "content": "Meet by the pier.",
+              "design": [
+                { "attribute": "type", "value": "success" },
+                { "attribute": "padding_top", "value": "12px" }
+              ]
+            },
+            {
+              "kind": "separator",
+              "design": [
+                { "attribute": "border_size", "value": "2" },
+                { "attribute": "sep_color", "value": "#17375a" }
+              ]
+            },
+            {
+              "kind": "text",
+              "content": "Bring water and a light jacket."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "details",
+      "columns": [
+        {
+          "elements": [
+            {
+              "kind": "title",
+              "content": "Walk details",
+              "size": "3",
+              "design": [
+                { "attribute": "font_size", "value": "24px" },
+                { "attribute": "text_color", "value": "#102d42" }
+              ]
+            },
+            {
+              "kind": "text",
+              "content": "The trail starts at the harbor."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

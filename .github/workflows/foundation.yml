@@ -1,0 +1,116 @@
+name: Foundation checks
+on:
+  push:
+    branches:
+      - main
+      - 'development/**'
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  php:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['8.1', '8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - name: Lint plugin and tests
+        run: find . -name '*.php' -not -path './vendor/*' -print0 | xargs -0 -n1 php -l
+      - name: Run isolated foundation tests
+        run: php tests/foundation.php
+      - name: Run lossless shortcode regression tests
+        run: php tests/lossless.php
+      - name: Run schema and global design contract tests
+        run: php tests/design.php
+      - name: Run granular structural preview tests
+        run: php tests/structural.php
+      - name: Run page options and builder inventory tests
+        run: php tests/page-options.php
+      - name: Run expanded attribute preview tests
+        run: |
+          php tests/dynamic-bindings.php
+          php tests/attribute-editor.php
+      - name: Run native lazy registry lifecycle tests
+        run: |
+          for mode in success throw incomplete empty unsupported early missing_callbacks editor anonymous; do
+            php tests/registry-init.php "$mode"
+          done
+      - name: Test grouped dependency projection and schema batches
+        run: php tests/dependencies.php
+      - name: Test deterministic draft compilation and signed receipts
+        run: |
+          php tests/draft-plan.php
+          php tests/native-layout.php
+      - name: Test native save comparison without licensed source
+        run: php tests/native-save-comparison.php
+      - name: Test explicit client conflict reconciliation model
+        run: |
+          node tests/integration/editor-conflict-client-test.mjs
+          node tests/integration/editor-transition-client-test.mjs
+      - name: Check isolated licensed adapter contracts without commercial dependencies
+        run: |
+          php -d opcache.enable=0 tests/licensed/guard.php uncached
+          php -d opcache.enable=1 tests/licensed/guard.php cached
+          for mode in ordinary native live heartbeat; do
+            php tests/licensed/bootstrap.php "$mode"
+          done
+          for mode in valid empty duplicate unordered noninteger zero oversized nonlist extra invalid_user wrong_site relative bad_port remote; do
+            php tests/licensed/scope.php "$mode"
+          done
+          node tests/licensed/source-coverage.cjs
+          node tests/licensed/recovery.cjs
+          node --check lab/licensed/adapter.js
+          node --check tests/licensed/draft-client.cjs
+      - name: Check preflight, single-use approvals and native quarantine offline
+        run: |
+          php tests/hosted/isolation.php
+          php tests/hosted/preflight.php
+          php tests/hosted/extension-hooks.php
+          php tests/hosted/local-hook-trace.php
+          python3 -I tests/hosted/collect-licensed.py
+          python3 -I tests/hosted/licensed-inventory.py
+          php tests/hosted/approval.php
+          php tests/hosted/quarantine.php
+      - name: Test local-only draft writer scope
+        run: |
+          for mode in unset local editing production staging hosted multisite wrong_site wrong_url anonymous other_admin editor no_create; do
+            php tests/draft-write-gate.php "$mode"
+          done
+  package-preview:
+    needs: php
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the verified installable plugin
+        run: |
+          python3 -I tools/package.py
+          (cd dist && sha256sum --check *.zip.sha256)
+      - name: Check local-only companion in a separate directory
+        run: |
+          python3 -I tools/package.py --local-editor --out "$RUNNER_TEMP/local-editor"
+          (cd "$RUNNER_TEMP/local-editor" && sha256sum --check *.zip.sha256)
+          for archive in dist/*.zip "$RUNNER_TEMP"/local-editor/*.zip; do
+            if unzip -Z1 "$archive" | grep -Ei '(rehearsal|preflight|quarantine|approval|/tests/|/tools/)'; then
+              echo "A repository-only rehearsal file entered a plugin package"
+              exit 1
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: classic-avada-mcp-plugin
+          path: |
+            dist/classic-avada-mcp-*.zip
+            dist/classic-avada-mcp-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
