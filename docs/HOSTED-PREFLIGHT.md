@@ -45,3 +45,5 @@ Run `php tests/hosted/preflight.php` for offline target, query bounds, refusal a
 ## Investigate differences
 
 Use the [full licensed inventory](LICENSED-INVENTORY.md) to compare all three component trees and the [static extension inventory](EXTENSION-HOOKS.md) to prioritize additional plugins. Neither check changes the preflight decision. The [shared-cache experiment](testing/CLONE-COMPATIBILITY.md) explains why an independently verified storage view remains necessary even for signed previews.
+
+The [extension compatibility tests](testing/EXTENSION-COMPATIBILITY.md) also found stale CSS option values after a local rollback. The [local diagnostics](EXTENSION-HOOKS.md#observe-a-local-request) compare selected shared option entries without flushing them. Keep the external-cache blocker in place.

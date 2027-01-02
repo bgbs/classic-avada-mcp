@@ -71,6 +71,7 @@ jobs:
           php tests/hosted/isolation.php
           php tests/hosted/preflight.php
           php tests/hosted/extension-hooks.php
+          php tests/hosted/local-hook-trace.php
           python3 -I tests/hosted/collect-licensed.py
           python3 -I tests/hosted/licensed-inventory.py
           php tests/hosted/approval.php
