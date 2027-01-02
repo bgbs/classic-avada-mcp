@@ -2,6 +2,8 @@
 
 **Current milestone — 0.4.0-beta.2** · [Installation and beta limits](../README.md) · [Licensed local results](testing/LICENSED-EDITOR-BETA2.md)
 
+The [hosted edit rehearsal](testing/HOSTED-EDIT-REHEARSAL.md) and [read-only preflight](HOSTED-PREFLIGHT.md) are repository tools. Hosted editing remains closed.
+
 The versioned stages below describe the larger project. Some later-stage previews are already available in this beta. Existing-page editing is available only in the separate local companion on selected disposable drafts.
 
 ## Baseline

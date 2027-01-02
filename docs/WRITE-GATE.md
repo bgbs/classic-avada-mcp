@@ -4,6 +4,10 @@ Status: the single licensed alpha.9 draft creation passed exact creation-time st
 
 The alpha.5 licensed report proved that native discovery and positive previews work. It did not prove that all native mapping callbacks are storage-side-effect free, or that native save hooks, editor reopening and rollback work. Matching MCP snapshots are not a database-wide audit.
 
+## Existing draft preparation
+
+Run the [diagnostic](HOSTED-PREFLIGHT.md) only through an approved read-only context. Review [the licensed single-use approval results and remaining limits](testing/HOSTED-EDIT-REHEARSAL.md). The loopback rehearsal and the first-page creation grant are separate. Neither authorizes existing-page writes on a hosted site.
+
 ## Prerequisites (read-only)
 
 - Use the same licensed staging environment, installed Avada/Builder/Core versions and current tested MCP build. Verify a usable staging backup and documented restore route without restoring over existing data. Never use production.

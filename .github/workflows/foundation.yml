@@ -66,6 +66,12 @@ jobs:
           node tests/licensed/recovery.cjs
           node --check lab/licensed/adapter.js
           node --check tests/licensed/draft-client.cjs
+      - name: Check preflight, single-use approvals and native quarantine offline
+        run: |
+          php tests/hosted/isolation.php
+          php tests/hosted/preflight.php
+          php tests/hosted/approval.php
+          php tests/hosted/quarantine.php
       - name: Test local-only draft writer scope
         run: |
           for mode in unset local editing production staging hosted multisite wrong_site wrong_url anonymous other_admin editor no_create; do
@@ -86,6 +92,12 @@ jobs:
         run: |
           python3 -I tools/package.py --local-editor --out "$RUNNER_TEMP/local-editor"
           (cd "$RUNNER_TEMP/local-editor" && sha256sum --check *.zip.sha256)
+          for archive in dist/*.zip "$RUNNER_TEMP"/local-editor/*.zip; do
+            if unzip -Z1 "$archive" | grep -Ei '(rehearsal|preflight|quarantine|approval|/tests/|/tools/)'; then
+              echo "A repository-only rehearsal file entered a plugin package"
+              exit 1
+            fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: classic-avada-mcp-plugin
