@@ -1,7 +1,9 @@
 """Real REST/HTTP integration against a disposable WordPress installation."""
 import base64
+import hashlib
 import json
 import os
+from copy import deepcopy
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -152,7 +154,11 @@ if local_writer or os.environ.get("MCP_DESIGN_FIXTURE") == "1":
     assert not diagnostic["ready"] and not diagnostic["native_initialization_attempted"], "Passive context initialized registry"
     listing = design_call("list-elements", {"limit": 100})
     diagnostic = listing["registry_diagnostics"]
-    assert listing["registry_ready"] and listing["total"] == 5
+    assert listing["registry_ready"] and listing["total"] == 8
+    assert {item["id"] for item in listing["items"] if item["render_shortcode_registered"]} == {
+        "fusion_builder_container", "fusion_builder_row", "fusion_builder_column", "fusion_title",
+        "fusion_text", "fusion_button", "fusion_separator", "fusion_alert",
+    }
     assert diagnostic["native_initialization_result"] == "native_helper_ready"
     assert diagnostic["native_initialization_attempted"] and not diagnostic["initialization_forced"]
     assert diagnostic["hooks"]["fusion_builder_before_init"]["fired"] == 1
@@ -206,6 +212,76 @@ if local_writer or os.environ.get("MCP_DESIGN_FIXTURE") == "1":
         "before_hash": preview["before_hash"], "after_hash": preview["after_hash"], "operations": ops, "receipt": preview["receipt"]})
     assert verified["verified"] and not verified["write_supported"]
     assert design_call("inspect-page", {"page_id": page_id}) == index, "HTTP page preview changed inspected state"
+
+    # Exercise nested input preparation through the actual MCP Adapter, with creation disabled.
+    def rejected(name, args):
+        status, _, body = call("tools/call", {"name": "classic-avada-" + name, "arguments": args})
+        assert status in (200, 400, 422) and isinstance(body, dict), f"{name} transport failed: {status}"
+        assert "error" in body or body.get("result", {}).get("isError") or (
+            status != 200 and body.get("code")
+        ), f"Invalid {name} request accepted"
+
+    assert not ctx["write_tools_enabled"] and ctx["draft_write_scope"] == "closed"
+    column = next(item for item in index["items"] if item["element"] == "fusion_builder_column")
+    assert column["accepts_native_insert"]
+    button = {"kind": "button", "content": "Details", "anchor": "#details"}
+    insert = {"op": "insert_element", "column": column["offset"], "node": button}
+    args = {"page_id": page_id, "source_hash": source_hash, "operations": [insert]}
+    added = design_call("preview-page", args)
+    assert not added["persisted"] and "source" not in added
+    assert added["preflight"]["render_warnings"][0]["attribute"] == "anchor"
+    assert added["before_hash"] == source_hash and added["after_hash"] != source_hash
+    assert len(added["changes"]) == 1 and added["changes"][0]["op"] == "insert_element"
+    assert added["changes"][0]["after"] == '[fusion_button link="#details"]Details[/fusion_button]'
+    insertion = {"kind": "page-structure", "page_id": page_id, "before_hash": source_hash,
+                 "after_hash": added["after_hash"], "operations": [insert], "receipt": added["receipt"]}
+    checked = design_call("verify-change-receipt", insertion)
+    assert checked["verified"] and not checked["write_supported"] and not checked["persisted"]
+    assert checked["after_hash"] == added["after_hash"]
+    rejected("verify-change-receipt", dict(insertion, operations=[dict(insert, node=dict(button, content="Changed"))]))
+    rejected("preview-page", dict(args, operations=[dict(insert, node=dict(button, anchor="https://example.invalid/"))]))
+
+    layout = {"layout": "responsive", "title": "Responsive fixture", "containers": [{
+        "widths": {"large": ["2_3", "1_3"], "medium": ["1_2", "1_2"], "small": ["1_1", "1_1"]},
+        "id": "details", "columns": [
+            {"elements": [{"kind": "title", "content": "Headline", "size": "3"},
+                          dict(button, design=[{"attribute": "size", "value": "large"}])]},
+            {"elements": [{"kind": "separator"}, {"kind": "alert", "content": "Notice"}]},
+        ],
+    }]}
+    draft = design_call("preview-draft-page", layout)
+    assert draft["post_status"] == "draft" and not draft["persisted"] and not draft["write_supported"]
+    assert draft["layout"] == "responsive" and draft["preview_only"]
+    assert draft["counts"] == {"containers": 1, "rows": 1, "columns": 2, "elements": 4, "shortcode_nodes": 8}
+    source = draft["proposed_source"]
+    assert draft["source_hash"] == hashlib.sha256(source.encode("utf-8")).hexdigest()
+    assert draft["source_bytes"] == len(source.encode("utf-8"))
+    assert '[fusion_builder_container type="flex" id="details"][fusion_builder_row]' in source
+    assert '[fusion_title title_type="text" size="3"]Headline[/fusion_title]' in source
+    for width in ("2_3", "1_3"):
+        assert f'type="{width}" type_medium="1_2" type_small="1_1"' in source
+    assert '[fusion_button link="#details" size="large"]Details[/fusion_button]' in source
+    assert "[fusion_separator /][fusion_alert]Notice[/fusion_alert]" in source
+    proof = {"plan": layout, "policy_snapshot": draft["policy_snapshot"], "plan_hash": draft["plan_hash"],
+             "receipt": draft["receipt"]}
+    checked = design_call("verify-draft-plan", proof)
+    assert checked["verified"] and checked["source_hash"] == draft["source_hash"]
+    assert checked["preview_only"] and not checked["persisted"] and not checked["write_supported"]
+    tampered = deepcopy(layout)
+    tampered["containers"][0]["columns"][0]["elements"][1]["design"][0]["value"] = "small"
+    rejected("verify-draft-plan", dict(proof, plan=tampered))
+    for partial_widths in (["1_2"], ["1_3", "1_3"]):
+        incomplete = deepcopy(layout)
+        incomplete["containers"][0]["widths"]["medium"] = partial_widths
+        rejected("preview-draft-page", incomplete)
+    for override in [{"design": [{"attribute": "unknown", "value": "large"}]},
+                     {"anchor": "https://example.invalid/#details"}, {"unreviewed": "ignored"}]:
+        invalid = deepcopy(layout)
+        invalid["containers"][0]["columns"][0]["elements"][1].update(override)
+        rejected("preview-draft-page", invalid)
+    assert design_call("inspect-page", {"page_id": page_id}) == index
+    print("HTTP MCP responsive draft and native insertion previews, receipt binding and invalid input checks passed.")
+
     plan = {"title": "Disposable draft plan", "containers": [
         {"columns": [{"elements": [{"kind": "title", "content": "A & B", "size": "2"},
                                    {"kind": "text", "content": "<p>Preview <strong>only</strong></p>", "format": "rich"}]}]},

@@ -122,7 +122,7 @@ final class AbilityRegistrar {
             static fn($input)=>$design->preview($input['snapshot'],$input['changes']));
 
         $this->register(self::TOOLS[6], 'Inspect active Avada page',
-            'Read a paginated byte-offset layout index, document hash, and eligibility for simple title/text previews. Requires an editable active-builder page; returns no full source.',
+            'Read a paginated byte-offset layout index, document hash, column insertion eligibility and supported native elements. Requires an editable active-builder page; returns no full source.',
             ['type'=>'object','properties'=>[
                 'page_id'=>['type'=>'integer','minimum'=>1],
                 'offset'=>['type'=>'integer','minimum'=>0,'maximum'=>20000],
@@ -131,17 +131,18 @@ final class AbilityRegistrar {
             static fn($input)=>$pagePreview->inspect($input));
 
         $this->register(self::TOOLS[7], 'Preview page edits',
-            'Preview insert, update, replace_text, move, duplicate or remove of registered title/text leaves. Existing styled leaves with reviewed native attributes support in-place replacement or heading size updates only. Use offsets and hash from inspect-page; no site writes. Text blocks support a narrow balanced rich-text subset; shared or ambiguous layouts are refused.',
+            'Use insert_element with a column offset, optional before offset and node for a styled Title, Text Block, Button, Alert or Separator. Confirm existing Button fragment targets separately. Original Title and Text operations remain available. Use offsets and hash from inspect-page. Preview only.',
             ['type'=>'object','properties'=>[
                 'page_id'=>['type'=>'integer','minimum'=>1],
                 'source_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
                 'operations'=>['type'=>'array','minItems'=>1,'maxItems'=>20,'items'=>[
                     'type'=>'object','properties'=>[
-                        'op'=>['type'=>'string','enum'=>['insert','update','replace_text','move','duplicate','remove']],
+                        'op'=>['type'=>'string','enum'=>['insert','insert_element','update','replace_text','move','duplicate','remove']],
                         'target'=>['type'=>'integer','minimum'=>0,'maximum'=>2000000],
                         'column'=>['type'=>'integer','minimum'=>0,'maximum'=>2000000],
                         'before'=>['type'=>'integer','minimum'=>0,'maximum'=>2000000],
                         'element'=>['type'=>'string','enum'=>['fusion_title','fusion_text']],
+                        'node'=>DraftPreview::node_schema(),
                         'text'=>['type'=>'string','maxLength'=>4096],
                         'size'=>['type'=>'string','enum'=>['1','2','3','4','5','6']],
                         'attribute'=>['type'=>'string','enum'=>['size']],
@@ -317,7 +318,7 @@ final class AbilityRegistrar {
             static fn($input)=>$inspector->element_schemas($input['elements']));
 
         $this->register(self::TOOLS[25], 'Preview a new native Avada draft page',
-            'Compile a new structured Flex page from containers, equal-width columns and native Title/Text Blocks. Returns generated source and a signed preview receipt. No arbitrary shortcode, publication or database write.',
+            'Preview a native Flex page and signed receipt. Set layout to responsive for custom widths, design attributes, Buttons, Alerts and Separators. Buttons must target a container ID in that plan. Responsive plans cannot be sent to the writer.',
             DraftPreview::input_schema(),static fn($input)=>$draft->preview($input));
 
         $this->register(self::TOOLS[26], 'Verify a draft plan receipt',

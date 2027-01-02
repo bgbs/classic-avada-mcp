@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Classic Avada MCP Local Editor
  * Description: Opt-in draft editing for an isolated licensed loopback installation only.
- * Version: 0.4.0-beta.4
+ * Version: 0.4.0-beta.5
  * Requires PHP: 8.1
  * Requires at least: 7.2
  * Requires Plugins: classic-avada-mcp, mcp-adapter

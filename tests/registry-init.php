@@ -58,4 +58,47 @@ if($mode==='success'){
 }
 check($GLOBALS['calls']===($attempt?1:0),'Repeated request-local initialization.');
 check(!is_admin()&&!isset($GLOBALS['pagenow']),'Test unexpectedly changed editor context.');
+if (in_array($mode,['success','unsupported'],true)) {
+    // A preloaded registry still needs independent runtime and storage evidence.
+    $components = ['font_size','line_height','letter_spacing','text_transform'];
+    foreach (['title','text','button'] as $kind) {
+        $tag = 'fusion_'.$kind;
+        $choices = ['font-family'=>$kind.'_font'];
+        foreach ($components as $name) $choices[str_replace('_','-',$name)] = $name;
+        $group = ['param_name'=>'main_typography','type'=>'typography','global'=>true,'remove_from_atts'=>true,
+            'choices'=>$choices,'default'=>array_fill_keys(array_keys($choices),'')];
+        $definition = ['shortcode'=>$tag,'params'=>[$group],'subparam_map'=>array_fill_keys($components,'main_typography'),
+            'defaults'=>array_fill_keys($components,'')];
+        if ($kind === 'title') $definition['defaults']['text_transform'] = 'none';
+        $project = static function (array $input) use ($tag,$inspector): array {
+            $GLOBALS['all_fusion_builder_elements'] = [$tag=>$input];
+            return $inspector->element_schema($tag);
+        };
+        $schema = $project($definition);
+        $details = $schema['fields'][0]['details'];
+        if ($mode==='unsupported') {
+            check(!isset($details['component_fields']),'Unreviewed version inferred typography attributes.');
+            continue;
+        }
+        check($details['type']==='typography' && $details['projection_source']==='reviewed_main_typography'
+            && $details['component_fields']===$components && !$details['compound_value_edit_supported']
+            && !array_diff($components,$schema['stored_attribute_hints']) && !$details['responsive'],
+            'Reviewed typography mapping missing for '.$tag);
+        $bad = [];
+        foreach (['type'=>'dimension','responsive'=>true,'remove_from_atts'=>false,'dynamic_data'=>true,
+                  'dependency'=>[['element'=>'layout']],'choices'=>['font-size'=>'private_field']+$choices] as $key=>$value) {
+            $bad[] = ['params'=>[[$key=>$value]+$group]] + $definition;
+        }
+        $bad[] = ['params'=>[$group,$group]] + $definition;
+        $bad[] = ['params'=>[$group,['param_name'=>'font_size','type'=>'textfield']]] + $definition;
+        $bad[] = ['defaults'=>['line_height'=>null]+$definition['defaults']] + $definition;
+        $bad[] = ['subparam_map'=>['letter_spacing'=>'other']+$definition['subparam_map']] + $definition;
+        $bad[] = ['shortcode'=>'other'] + $definition;
+        foreach ($bad as $input) {
+            $schema = $project($input);
+            check(!isset($schema['fields'][0]['details']['projection_source'])
+                && !str_contains(json_encode($schema),'private_field'),'Unverified typography control or argument exposed.');
+        }
+    }
+}
 echo "Native lazy registry fixture: ".$mode." passed.\n";

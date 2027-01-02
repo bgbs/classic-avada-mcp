@@ -37,7 +37,7 @@ final class RehearsalStore extends DraftEngine {
     /** Verify the pinned deployment independently of any changing grant. */
     private static function reviewed(): bool {
         global $wp_version;
-        if (PHP_VERSION_ID < 80100 || PHP_VERSION_ID >= 80500 || $wp_version !== '7.2' || !defined('AVADA_MCP_VERSION') || AVADA_MCP_VERSION !== '0.4.0-beta.4'
+        if (PHP_VERSION_ID < 80100 || PHP_VERSION_ID >= 80500 || $wp_version !== '7.2' || !defined('AVADA_MCP_VERSION') || AVADA_MCP_VERSION !== '0.4.0-beta.5'
             || !defined('FUSION_BUILDER_VERSION') || FUSION_BUILDER_VERSION !== '3.17.3'
             || !defined('FUSION_CORE_VERSION') || FUSION_CORE_VERSION !== '5.17.3'
             || get_template() !== 'Avada' || get_stylesheet() !== 'Avada' || wp_get_theme()->get('Version') !== '7.17.3'

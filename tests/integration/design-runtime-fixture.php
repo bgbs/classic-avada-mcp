@@ -42,13 +42,21 @@ add_action('fusion_builder_before_init',static function(){
 });
 add_action('fusion_builder_wp_loaded',static function(){
     $GLOBALS['all_fusion_builder_elements']+= [
-        'fusion_builder_container'=>['name'=>'Container','defaults'=>['type'=>'flex','margin_bottom_small'=>''],'params'=>[
+        'fusion_builder_container'=>['name'=>'Container','defaults'=>['type'=>'flex','id'=>'','margin_bottom_small'=>''],'params'=>[
             ['param_name'=>'margin','type'=>'dimension','value'=>['margin_bottom'=>''],'responsive'=>['state'=>'large']],
             ['param_name'=>'padding_top','type'=>'textfield','default'=>'20px'],
             ['param_name'=>'padding_top_small','type'=>'textfield','responsive'=>['small']],
         ]],
         'fusion_builder_row'=>['name'=>'Row','params'=>[]],
-        'fusion_builder_column'=>['name'=>'Column','defaults'=>['type'=>'1_1','type_small'=>'1_1'],'params'=>[]],
+        'fusion_builder_column'=>['name'=>'Column','defaults'=>['type'=>'1_1','type_medium'=>'','type_small'=>'1_1'],'params'=>[
+            ['param_name'=>'type','type'=>'column_width','responsive'=>['state'=>'large','states'=>['large','medium','small']]],
+        ]],
+        'fusion_button'=>['name'=>'Button','defaults'=>['link'=>'','size'=>''],'params'=>[
+            ['param_name'=>'link','type'=>'textfield'],
+            ['param_name'=>'size','type'=>'radio_button_set','value'=>['small'=>'Small','large'=>'Large']],
+        ]],
+        'fusion_separator'=>['name'=>'Separator','params'=>[]],
+        'fusion_alert'=>['name'=>'Alert','params'=>[]],
     ];
 });
 function awb_maybe_init_element_maps(){
@@ -62,7 +70,8 @@ function awb_maybe_init_element_maps(){
 
 // Synthetic render registration: callback must never be executed by preview.
 add_action('init',static function(){
-    foreach(['fusion_builder_container','fusion_builder_row','fusion_builder_column','fusion_title','fusion_text'] as $tag){
+    foreach(['fusion_builder_container','fusion_builder_row','fusion_builder_column','fusion_title','fusion_text',
+             'fusion_button','fusion_separator','fusion_alert'] as $tag){
         add_shortcode($tag,static function(){throw new RuntimeException('Preview unexpectedly rendered a shortcode.');});
     }
 });

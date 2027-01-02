@@ -15,7 +15,7 @@ final class DraftWriter {
     public const MARKER='_classic_avada_mcp_draft_operation';
 
     public static function input_schema():array {
-        $schema=DraftPreview::verification_schema();
+        $schema=DraftPreview::verification_schema(false);
         $schema['properties']['confirm_create']=['type'=>'boolean','enum'=>[true]];
         $schema['required'][]='confirm_create';
         return $schema;

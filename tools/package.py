@@ -17,6 +17,7 @@ RUNTIME = [
     "src/Avada/DraftPlan.php",
     "src/Avada/DynamicBindings.php",
     "src/Avada/LosslessDocument.php",
+    "src/Avada/NativeLayout.php",
     "src/Avada/RichText.php",
     "src/Avada/StructuralEditor.php",
     "src/Foundation/AbilityRegistrar.php",

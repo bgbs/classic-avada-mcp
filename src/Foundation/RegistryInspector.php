@@ -338,6 +338,40 @@ final class RegistryInspector {
         return count($ids);
     }
 
+    /** The 3.17.3 grouped control stores four separate, non-responsive scalar attributes. */
+    private function typography_components(string $element,array $definition,array $param): array {
+        $fonts = ['fusion_title'=>'title_font','fusion_text'=>'text_font','fusion_button'=>'button_font'];
+        if (!isset($fonts[$element]) || !defined('FUSION_BUILDER_VERSION') || FUSION_BUILDER_VERSION !== '3.17.3'
+            || count($definition['params']) > 1000 || ($definition['shortcode'] ?? $element) !== $element
+            || ($param['type'] ?? null) !== 'typography'
+            || ($param['remove_from_atts'] ?? null) !== true || !is_array($param['choices'] ?? null)
+            || ($param['choices']['font-family'] ?? null) !== $fonts[$element] || count($param['choices']) !== 5
+            || !is_array($param['default'] ?? null) || !is_array($definition['defaults'] ?? null)
+            || !is_array($definition['subparam_map'] ?? null) || !empty($param['responsive'])
+            || !empty($param['dynamic_data']) || !empty($param['dynamic']) || !empty($param['states'])
+            || isset($param['dependency']) || isset($param['dependencies']) || isset($param['required'])) return [];
+
+        $components = ['font_size','line_height','letter_spacing','text_transform'];
+        $groups = 0;
+        foreach ($definition['params'] as $other) {
+            if (!is_array($other)) continue;
+            $id = $other['param_name'] ?? null;
+            if (!is_string($id)) continue;
+            if (strtolower($id) === 'main_typography' && ++$groups > 1) return [];
+            if (preg_match('/^(?:font_size|line_height|letter_spacing|text_transform)(?:_|$)/iD',$id)) return [];
+        }
+        if ($groups !== 1) return [];
+        foreach ($components as $name) {
+            $key = str_replace('_','-',$name);
+            $default = $definition['defaults'][$name] ?? null;
+            if (($param['choices'][$key] ?? null) !== $name || ($param['default'][$key] ?? null) !== ''
+                || ($definition['subparam_map'][$name] ?? null) !== 'main_typography'
+                || ($default !== '' && ($name !== 'text_transform'
+                    || !in_array($default,['none','capitalize','lowercase','uppercase'],true)))) return [];
+        }
+        return $components;
+    }
+
     private function parameters(array $definition,string $element=''): array {
         $fields = [];
         $params = $definition['params'] ?? [];
@@ -362,6 +396,11 @@ final class RegistryInspector {
             $row = $this->field($param['param_name'] ?? '', $param, 'heading');
             if ($row !== null) {
                 $details=SchemaProjection::field($row['id'],$param);
+                if ($row['id'] === 'main_typography' && ($components = $this->typography_components($element,$definition,$param))) {
+                    $details['component_fields'] = $components;
+                    $details['projection_source'] = 'reviewed_main_typography';
+                    $details['compound_value_edit_supported'] = false;
+                }
                 // A known storage format for just this native body control.
                 // Never call the provider or enumerate custom field definitions.
                 if(in_array($element,['fusion_title','fusion_text'],true)&&$row['id']==='element_content'&&

@@ -21,7 +21,7 @@ final class ElementPreview {
     /** Builder can capture zero-width alignment media queries before the
      * theme supplies its defaults. Read only the captured numeric symptom.
      * A healthy or unavailable query never establishes rendered alignment. */
-    private function warning(string $tag,string $name): ?string {
+    private static function warning(string $tag,string $name): ?string {
         if (!defined('FUSION_BUILDER_VERSION') || FUSION_BUILDER_VERSION !== '3.17.3') return null;
         $fields = ['fusion_title'=>'content_align','fusion_text'=>'content_alignment','fusion_button'=>'alignment'];
         if (!isset($fields[$tag])) return null;
@@ -35,13 +35,23 @@ final class ElementPreview {
         return null;
     }
 
+    /** Only called with a validated literal element from the compiler. */
+    public static function node_warnings(array $node): array {
+        $warnings=[];
+        foreach($node['design']??[] as $item){
+            $warning=self::warning('fusion_'.$node['kind'],$item['attribute']);
+            if ($warning!==null) $warnings[]=['attribute'=>$item['attribute'],'message'=>$warning];
+        }
+        return $warnings;
+    }
+
     public function inspect(array $input){
         try{
             $id=(int)$input['page_id'];$s=$this->editor($id);
             if(is_wp_error($s)){return $s;}
             $r=$s['editor']->inspect((int)$input['offset']);
             foreach ($r['controls'] as $i=>$control) {
-                $warning=$this->warning($r['element'],$control['id']);
+                $warning=self::warning($r['element'],$control['id']);
                 if ($warning !== null) $r['controls'][$i]['render_warning']=$warning;
             }
             return ['page_id'=>$id]+$r;
@@ -57,7 +67,7 @@ final class ElementPreview {
             $r['receipt']=ChangeReceipt::issue('page-attributes',$id,$r['before_hash'],$r['after_hash'],$input['edits']);
             $r['preflight']=ChangeReceipt::preflight($s['post']);
             foreach ($r['changes'] as $change) {
-                $warning=$this->warning($change['element'],$change['attribute']);
+                $warning=self::warning($change['element'],$change['attribute']);
                 if ($warning !== null) {
                     $r['preflight']['render_warnings'][]=['offset'=>$change['offset'],
                         'attribute'=>$change['attribute'],'message'=>$warning];

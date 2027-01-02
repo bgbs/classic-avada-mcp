@@ -47,7 +47,9 @@ jobs:
       - name: Test grouped dependency projection and schema batches
         run: php tests/dependencies.php
       - name: Test deterministic draft compilation and signed receipts
-        run: php tests/draft-plan.php
+        run: |
+          php tests/draft-plan.php
+          php tests/native-layout.php
       - name: Test native save comparison without licensed source
         run: php tests/native-save-comparison.php
       - name: Test explicit client conflict reconciliation model

@@ -6,7 +6,7 @@ use InvalidArgumentException;
 use RuntimeException;
 
 /**
- * Pure, conservative structural previews for simple native title/text leaves.
+ * Pure structural previews for title/text leaves and optional native inserts.
  * All offsets refer to the same immutable original document. Never writes
  * posts, renders shortcodes, or accepts arbitrary HTML/shortcode fragments.
  */
@@ -22,13 +22,26 @@ final class StructuralEditor {
     private array $tokens;
     private array $offsets = [];
     private array $preserve_fields=[];
+    private array $native_schemas=[];
 
-    public function __construct(private string $source, array $leaves, array $title_sizes = [], array $native_attribute_hints = []) {
+    /** Only the read-only page preview supplies the fifth argument. Native
+     * insertion is unavailable to callers using the original constructor. */
+    public function __construct(private string $source, array $leaves, array $title_sizes = [], array $native_attribute_hints = [], array $native_schemas = []) {
         $this->sizes=array_values(array_intersect(['1','2','3','4','5','6'],$title_sizes));
         $this->map=array_fill_keys(self::STRUCTURES,[]);
         foreach(array_intersect(['fusion_title','fusion_text'],$leaves) as $leaf) {
             $this->map[$leaf]=$leaf==='fusion_title'&&$this->sizes!==[]?['size']:[];
             $this->preserve_fields[$leaf]=array_fill_keys(array_filter($native_attribute_hints[$leaf]??[],'is_string'),true);
+        }
+        if($native_schemas!==[]){
+            foreach(NativeLayout::TAGS as $tag){
+                $schema=$native_schemas[$tag]??null;
+                if(!is_array($schema)||($schema['id']??null)!==$tag||($schema['render_shortcode_registered']??null)!==true){continue;}
+                // Recognize these siblings for insertion anchors only. They
+                // never become editable leaves or legacy insert candidates.
+                if(in_array($tag,['fusion_button','fusion_alert','fusion_separator'],true)){$this->map[$tag]=[];}
+                if(NativeLayout::supportsElement($tag,$native_schemas)){$this->native_schemas[$tag]=$schema;}
+            }
         }
         $this->doc=LosslessDocument::parse($source,$this->map);
         $this->tokens=$this->doc->tokens();
@@ -49,7 +62,12 @@ final class StructuralEditor {
                 try {
                     if(in_array($t['tag'],self::COLUMNS,true)) {
                         $this->column($i);
-                        $row['accepts_preview_insert']=true;
+                        $row['accepts_preview_insert']=isset($this->map['fusion_title'])||isset($this->map['fusion_text']);
+                        if($this->native_schemas!==[]){
+                            $row['accepts_native_insert']=false;
+                            $this->native_column($i);
+                            $row['accepts_native_insert']=true;
+                        }
                     } elseif(in_array($t['tag'],['fusion_title','fusion_text'],true)) {
                         $leaf=$this->leaf($i);
                         $row['targetable']=true;
@@ -66,11 +84,13 @@ final class StructuralEditor {
             }
             $rows[]=$row;
         }
-        return ['source_hash'=>$this->doc->hash(),'source_bytes'=>strlen($this->source),
+        $result=['source_hash'=>$this->doc->hash(),'source_bytes'=>strlen($this->source),
             'document_editable'=>$this->doc->is_editable(),'diagnostics'=>$this->doc->diagnostics(),
             'total'=>count($rows),'offset'=>$offset,'items'=>array_slice($rows,max(0,$offset),max(1,min(100,$limit))),
             'preview_elements'=>array_values(array_intersect(array_keys($this->map),['fusion_title','fusion_text'])),
             'title_sizes'=>$this->sizes,'persisted'=>false];
+        if($this->native_schemas!==[]){$result['native_insert_elements']=array_keys($this->native_schemas);}
+        return $result;
     }
 
     /**
@@ -88,6 +108,7 @@ final class StructuralEditor {
             $kind=$op['op'];
             $keys=match($kind){
                 'insert'=>['op','column','before','element','text','size'],
+                'insert_element'=>['op','column','before','node'],
                 'move','duplicate'=>['op','target','column','before'],
                 'remove'=>['op','target'],
                 'update'=>['op','target','attribute','value'],
@@ -95,13 +116,13 @@ final class StructuralEditor {
                 default=>throw new InvalidArgumentException('Unknown operation.'),
             };
             if(array_diff(array_keys($op),$keys)!==[]){throw new InvalidArgumentException('Unexpected operation field.');}
-            $target=$kind==='insert'?null:$this->node($op['target']??null);
+            $target=in_array($kind,['insert','insert_element'],true)?null:$this->node($op['target']??null);
             $leaf=$target===null?null:$this->leaf($target);
             if($leaf!==null&&!in_array($kind,$leaf['operations'],true)){
                 throw new RuntimeException('Operation is not supported for this leaf; styled elements permit only guarded in-place edits.');
             }
             $anchor=null;
-            if(in_array($kind,['insert','move','duplicate'],true)){
+            if(in_array($kind,['insert','insert_element','move','duplicate'],true)){
                 $column=$this->node($op['column']??null);
                 $anchor=$this->anchor($column,$op['before']??null);
             }
@@ -114,6 +135,13 @@ final class StructuralEditor {
                 $raw='['.$tag.($size!==null?' size="'.$size.'"':'').']'.$text.'[/'.$tag.']';
                 $patches[]=['start'=>$anchor,'end'=>$anchor,'replacement'=>$raw];
                 $changes[]=['op'=>$kind,'at'=>$anchor,'after'=>$raw];
+            } elseif($kind==='insert_element'){
+                if($this->native_schemas===[]){throw new RuntimeException('Native element insertion requires preview schemas.');}
+                if(!is_array($op['node']??null)||array_is_list($op['node'])){throw new InvalidArgumentException('A native element node is required.');}
+                $this->native_column($column);
+                $raw=NativeLayout::element($op['node'],$this->native_schemas);
+                $patches[]=['start'=>$anchor,'end'=>$anchor,'replacement'=>$raw];
+                $changes[]=['op'=>$kind,'column'=>$op['column'],'at'=>$anchor,'after'=>$raw];
             } elseif($kind==='replace_text'){
                 $text=$op['text']??null;
                 if(!$this->valid_text($leaf['tag'],$text)){throw new InvalidArgumentException('Unsupported replacement text or markup.');}
@@ -216,6 +244,29 @@ final class StructuralEditor {
         }
         if($cur!==null){throw new RuntimeException('Unsupported nested layout.');}
         $this->children($index);
+    }
+
+    /** Additional checks for a new insertion only, after column() has verified
+     * the entire layout path. Do not reinterpret an unknown sibling as a leaf. */
+    private function native_column(int $index):void {
+        for($cur=$index;$cur!==null;$cur=$this->tokens[$cur]['parent']){
+            $this->doc->attribute_spans($this->tokens[$cur]['start']);
+        }
+        foreach($this->children($index) as $i){
+            $child=$this->tokens[$i];
+            $this->unshared($child);
+            if($child['tag']==='fusion_builder_row_inner'&&$child['kind']==='open'){continue;}
+            if(!($child['targetable']??false)||!in_array($child['tag'],NativeLayout::TAGS,true)){
+                throw new RuntimeException('Unregistered sibling in native insertion column.');
+            }
+            if($child['tag']==='fusion_separator'){
+                if(!$child['explicit_self_closing']||!str_ends_with($child['raw'],'/]')){
+                    throw new RuntimeException('Separator must be explicitly self-closing.');
+                }
+            } elseif($child['kind']!=='open'||!($child['pair']===$i+1||($child['pair']===$i+2&&$this->tokens[$i+1]['kind']==='raw'))){
+                throw new RuntimeException('Native insertion requires simple, enclosing sibling elements.');
+            }
+        }
     }
 
     private function leaf(int $i):array {

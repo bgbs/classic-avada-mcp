@@ -6,6 +6,7 @@ function rejected(callable $f,string $msg):void{try{$f();}catch(RuntimeException
 require __DIR__.'/../src/Foundation/SchemaProjection.php';
 require __DIR__.'/../src/Avada/LosslessDocument.php';
 require __DIR__.'/../src/Avada/DynamicBindings.php';
+require __DIR__.'/../src/Avada/RichText.php';
 require __DIR__.'/../src/Avada/AttributeEditor.php';
 $fields=static fn($items)=>['fields'=>$items];
 $f=static fn($id,$details)=>['id'=>$id,'details'=>$details];
@@ -298,4 +299,122 @@ foreach (['[fusion_title size="2" SIZE="3"]Heading[/fusion_title]', '[fusion_tit
     rejected(fn()=>$editor->preview(hash('sha256',$raw),[$edit(0,'text_color','#abc')]),'Unsafe target permitted styling.');
 }
 
-echo "Native design previews, responsive controls and protected dynamic bindings passed.\n";
+// A grouped typography widget stores four independent attributes. No arbitrary
+// font, responsive suffix or compound widget value may reach the document.
+$parts = ['font_size','line_height','letter_spacing','text_transform'];
+$group = ['type'=>'typography','component_fields'=>$parts,'projection_source'=>'reviewed_main_typography'];
+$typography = ['stored_attribute_hints'=>array_merge($parts,['font_size_small']),'fields'=>[
+    $f('main_typography',$group), $f('text_color',['type'=>'colorpicker']),
+]];
+foreach (['fusion_title'=>' title_type="text" size="2"','fusion_text'=>' class="intro"','fusion_button'=>' link="#details"'] as $tag=>$extra) {
+    $body = $tag==='fusion_text' ? '<p>Readable <strong>text</strong></p>' : 'Café';
+    $raw = '['.$tag.$extra." font_size='16px' line_height=\"\"  ]".$body.'[/'.$tag.']';
+    $editor = new AttributeEditor($raw,[$tag=>$typography]);
+    $c = $controls($editor);
+    check($c['font_size']['native_field']==='main_typography' && $c['font_size']['op']==='replace'
+        && $c['font_size']['units']===['px'] && $c['font_size']['constraints']===['min'=>6,'max'=>256]
+        && $c['line_height']['units']===[] && $c['line_height']['op']==='replace'
+        && $c['letter_spacing']['op']==='add' && $c['text_transform']['values']===['none','uppercase','lowercase','capitalize']
+        && !isset($c['font_size_small']) && !isset($c['main_typography']),'Incorrect typography controls for '.$tag);
+    $preview = $editor->preview(hash('sha256',$raw),[
+        $edit(0,'font_size','32px','replace'),$edit(0,'line_height','1.4','replace'),
+        $edit(0,'letter_spacing','-0.5px'),$edit(0,'text_transform','uppercase'),
+    ]);
+    check(!$preview['persisted'] && $preview['source']==='['.$tag.$extra." font_size='32px' line_height=\"1.4\"".
+        ' letter_spacing="-0.5px" text_transform="uppercase"  ]'.$body.'[/'.$tag.']','Typography changed surrounding bytes.');
+}
+$raw = '[fusion_text]Body[/fusion_text]';
+$hash = hash('sha256',$raw);
+$editor = new AttributeEditor($raw,['fusion_text'=>$typography]);
+foreach (['font_size'=>['6px','256px','12.125px'],'line_height'=>['0.5','4'],'letter_spacing'=>['-10px','0px','25px'],
+    'text_transform'=>['none','lowercase','capitalize']] as $name=>$values) {
+    foreach ($values as $value) {
+        check($editor->preview($hash,[$edit(0,$name,$value)])['source']==='[fusion_text '.$name.'="'.$value.'"]Body[/fusion_text]',
+            'Typography boundary refused.');
+    }
+}
+foreach (['font_size'=>['','5.99px','257px','14','2em','1rem','1e1px','12.0001px','var(--awb-color1)'],
+    'line_height'=>['1.4px','0.499','4.1','normal','+1.5'],'letter_spacing'=>['-11px','25.1px','5%','0','1px;display:none'],
+    'text_transform'=>['UPPERCASE','default','inherit'],'font_size_small'=>['18px'],'main_typography'=>['body'],
+    'fusion_font_family_text_font'=>['Example']] as $name=>$values) {
+    foreach ($values as $value) {
+        rejected(fn()=>$editor->preview($hash,[$edit(0,$name,$value)]),'Unsupported typography edit accepted for '.$name);
+    }
+}
+foreach (['fusion_title'=>['title_type="rotating"','size="p"'],'fusion_text'=>['font_size="var(--awb-typography1-font-size)"',
+    'line_height="inherit"','main_typography="set"','font_size_small="12px"','fusion_font_family_text_font="private"']] as $tag=>$extras) {
+    foreach ($extras as $extra) {
+        $raw = '['.$tag.' '.$extra.']Body[/'.$tag.']';
+        $editor = new AttributeEditor($raw,[$tag=>$typography]);
+        check(array_keys($controls($editor))===['text_color'],'Unreviewed typography group affected unrelated controls.');
+        rejected(fn()=>$editor->preview(hash('sha256',$raw),[$edit(0,'letter_spacing','1px')]),'Unreviewed typography peer accepted.');
+    }
+}
+$raw = '[fusion_text]Body[/fusion_text]';
+foreach ([
+    ['stored_attribute_hints'=>['font_size']]+$typography,
+    ['fields'=>[$f('font_size',['type'=>'textfield'])]]+$typography,
+    ['fields'=>[$f('main_typography',['responsive'=>true]+$group)]]+$typography,
+    ['fields'=>[$f('main_typography',['projection_source'=>'unknown']+$group)]]+$typography,
+    ['fields'=>[$f('main_typography',$group),$f('font_size',['type'=>'textfield'])]]+$typography,
+] as $unverified) {
+    $editor = new AttributeEditor($raw,['fusion_text'=>$unverified]);
+    check(!array_intersect($parts,array_keys($controls($editor))),'Unverified typography field advertised.');
+    rejected(fn()=>$editor->preview($hash,[$edit(0,'font_size','20px')]),'Unverified typography preview accepted.');
+}
+// A Button preset overrides local sizing in the licensed renderer. Check both
+// edit orders and existing values without mutating already conflicting pages.
+$buttonStyle = $typography;
+$buttonStyle['fields'][] = $f('size',['type'=>'select','choices'=>[['value'=>'small'],['value'=>'large']]]);
+$custom = ['font_size'=>'20px','line_height'=>'1.5'];
+$padding = [];
+foreach (['top','right','bottom','left'] as $side) {
+    $padding[] = 'padding_'.$side;
+    foreach (['','_medium','_small'] as $state) {
+        $key = 'padding_'.$side.$state;
+        $buttonStyle['stored_attribute_hints'][] = $key;
+        $custom[$key] = '0';
+    }
+}
+$buttonStyle['fields'][] = $f('padding',['type'=>'dimension','component_fields'=>$padding,'responsive'=>true]);
+$buttons = ['fusion_button'=>$buttonStyle];
+$conflict = static function(string $raw,array $edits) use ($buttons): void {
+    try {
+        (new AttributeEditor($raw,$buttons))->preview(hash('sha256',$raw),$edits);
+    } catch (RuntimeException $e) {
+        check(str_contains($e->getMessage(),'Button size preset'),'Button conflict lacked guidance.');
+        return;
+    }
+    throw new RuntimeException('Button preset and custom size were combined.');
+};
+$plain = '[fusion_button]Action[/fusion_button]';
+$preset = '[fusion_button size="large"]Action[/fusion_button]';
+$addSize = $edit(0,'size','large');
+$c = $controls(new AttributeEditor($preset,$buttons));
+check(isset($c['size'],$c['text_transform'],$c['letter_spacing']) && !array_intersect(array_keys($custom),array_keys($c)),
+    'Button preset did not limit just the overridden controls.');
+foreach ($custom as $name=>$value) {
+    $addCustom = $edit(0,$name,$value);
+    $conflict($plain,[$addSize,$addCustom]);
+    $conflict($plain,[$addCustom,$addSize]);
+    $conflict($preset,[$addCustom]);
+    $raw = '[fusion_button '.$name.'="'.$value.'"]Action[/fusion_button]';
+    $c = $controls(new AttributeEditor($raw,$buttons));
+    check(!isset($c['size']) && isset($c[$name]),'Stored custom sizing still offered a preset.');
+    $conflict($raw,[$addSize]);
+}
+$both = '[fusion_button size="large" font_size="20px"]Action[/fusion_button]';
+$editor = new AttributeEditor($both,$buttons);
+$c = $controls($editor);
+check(!isset($c['size']) && !isset($c['font_size']),'Stored conflict exposed sizing controls.');
+$conflict($both,[$edit(0,'size','small','replace')]);
+$conflict($both,[$edit(0,'font_size','22px','replace')]);
+check($editor->preview(hash('sha256',$both),[$edit(0,'letter_spacing','1px'),$edit(0,'text_transform','uppercase')])['source']
+    === str_replace('20px"','20px" letter_spacing="1px" text_transform="uppercase"',$both),'Unrelated Button edits changed existing sizing.');
+$raw = '[fusion_button size=""]A[/fusion_button][fusion_button padding_top=""]B[/fusion_button]';
+$at = strrpos($raw,'[fusion_button');
+$editor = new AttributeEditor($raw,$buttons);
+check($editor->preview(hash('sha256',$raw),[$edit(0,'font_size','18px'),$edit($at,'size','small')])['source']
+    === '[fusion_button size="" font_size="18px"]A[/fusion_button][fusion_button padding_top="" size="small"]B[/fusion_button]',
+    'Empty values or a different Button caused a preset conflict.');
+echo "Native design, responsive controls, typography and protected dynamic bindings passed.\n";

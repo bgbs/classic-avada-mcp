@@ -30,6 +30,15 @@ final class AttributeEditor {
     private const NUMBERS = ['size','icon_size','border_size','border_width','bordersize','circlebordersize'];
     private const DIMENSION = '/^(?:(?:padding|margin|item_padding|item_margin|title_padding|cell_padding|border|border_sizes)_(?:top|right|bottom|left)|border_radius_(?:top|bottom)_(?:left|right)|spacing_(?:left|right)|width|height|min_width|max_width|min_height|max_height|font_size|line_height|letter_spacing|border_radius|border_size|border_width)$/D';
     private const WIDTHS = ['1_1','1_2','1_3','1_4'];
+    private const BUTTON_SIZING = '/^(?:font_size|line_height|padding_(?:top|right|bottom|left)(?:_(?:medium|small|large|tablet|mobile))?)$/D';
+    // Intentionally narrow preview bounds. The Builder stores text inputs,
+    // not slider limits. No typography set, font file or family can be selected.
+    private const TYPOGRAPHY = [
+        'font_size'=>['kind'=>'dimension','units'=>['px'],'constraints'=>['min'=>6,'max'=>256]],
+        'line_height'=>['kind'=>'number','units'=>[],'constraints'=>['min'=>0.5,'max'=>4]],
+        'letter_spacing'=>['kind'=>'dimension','units'=>['px'],'constraints'=>['min'=>-10,'max'=>25]],
+        'text_transform'=>['kind'=>'choice','values'=>['none','uppercase','lowercase','capitalize']],
+    ];
     private array $fields = [];
     private array $bindings = [];
     private LosslessDocument $doc;
@@ -58,10 +67,22 @@ final class AttributeEditor {
         $hints = array_fill_keys($schema['stored_attribute_hints'] ?? [],true);
         $fields = $schema['fields'] ?? [];
         $explicit = array_fill_keys(array_column($fields,'id'),true);
+        $typography = in_array($tag,['fusion_title','fusion_text','fusion_button'],true);
         foreach ($fields as $field) {
             $id = $field['id'] ?? null;
             $d = $field['details'] ?? null;
             if (!is_string($id) || !is_array($d) || !empty($d['editor_expansion_required'])) continue;
+            if ($id === 'main_typography') {
+                if ($typography && ($d['type'] ?? '') === 'typography' && ($d['projection_source'] ?? '') === 'reviewed_main_typography'
+                    && ($d['component_fields'] ?? []) === array_keys(self::TYPOGRAPHY)
+                    && empty($d['responsive']) && empty($d['conditional_metadata_present']) && empty($d['dynamic_data_supported'])
+                    && !array_diff_key(self::TYPOGRAPHY,$hints) && !array_intersect_key(self::TYPOGRAPHY,$explicit)) {
+                    foreach (self::TYPOGRAPHY as $name=>$policy) {
+                        $this->fields[$tag][$name] = ['kind'=>$policy['kind'],'native_field'=>$id,'schema'=>$d];
+                    }
+                }
+                continue;
+            }
             if ($id === 'element_content' && ($d['type'] ?? '') === 'tinymce' &&
                 ($d['post_title_binding_supported'] ?? false) === true && ($d['dynamic_data_supported'] ?? false) === true) {
                 $this->bindings[$tag] = true;
@@ -74,8 +95,11 @@ final class AttributeEditor {
             if ($components && ($d['type'] ?? '') !== 'dimension') continue;
             foreach ($components ?: [$id] as $name) {
                 if ($components && isset($explicit[$name])) continue;
-                $kind = $width ? 'fraction' : $this->kind($name,$d);
                 $base = preg_replace('/_(?:small|medium|large|mobile|tablet)$/D','',$name);
+                // Never infer a grouped typography control from a lookalike
+                // standalone field, suffix, or unrelated dimension component.
+                if ($typography && isset(self::TYPOGRAPHY[$base])) continue;
+                $kind = $width ? 'fraction' : $this->kind($name,$d);
                 if ($kind === null || ($tag === 'fusion_title' && $base === 'size' && $kind !== 'choice')) continue;
                 if ($kind === 'choice') {
                     $d['choices'] = array_values(array_filter($d['choices'],static function ($c) use ($tag,$base) {
@@ -117,6 +141,14 @@ final class AttributeEditor {
     private function valid(string $name,string $value,array $control): bool {
         $d = $control['schema'];
         if ($value === '' || strlen($value)>160 || preg_match('/[\x00-\x1F\x7F]/',$value)) return false;
+        if ($control['native_field'] === 'main_typography') {
+            $policy = self::TYPOGRAPHY[$name];
+            if (isset($policy['values'])) return in_array($value,$policy['values'],true);
+            if (!preg_match('/^(-?(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,3})?)(px)?$/D',$value,$parts)
+                || ($parts[2] ?? '') !== ($policy['units'][0] ?? '')) return false;
+            $number = (float)$parts[1];
+            return $number >= $policy['constraints']['min'] && $number <= $policy['constraints']['max'];
+        }
         switch ($control['kind']) {
             case 'color': return SchemaProjection::color($value);
             case 'fraction': return in_array($value,self::WIDTHS,true);
@@ -141,6 +173,32 @@ final class AttributeEditor {
                     if (abs($n-round($n))>0.00001) return false;
                 }
                 return true;
+        }
+        return false;
+    }
+
+    /** Leave every part of a global or otherwise unreviewed typography group alone. */
+    private function typography_target(string $tag,array $attrs,string $body): bool {
+        if (trim($body) === '' || strpbrk($body,'[]') !== false
+            || (strpbrk($body,'<>') !== false && ($tag !== 'fusion_text' || !RichText::valid($body)))) return false;
+        if ($tag === 'fusion_title' && (!in_array($attrs['title_type'] ?? '',['','text'],true)
+            || !in_array($attrs['size'] ?? '',['','1','2','3','4','5','6'],true))) return false;
+        foreach ($attrs as $name=>$value) {
+            if (!is_string($name) || preg_match('/^(?:main_typography|(?:font_size|line_height|letter_spacing|text_transform)_.+)$/D',$name)) return false;
+            if ($value === '') continue;
+            if (preg_match('/^(?:fusion_font_(?:family|variant)_|font_family|font_variant)/D',$name)) return false;
+            if (isset(self::TYPOGRAPHY[$name]) && !$this->valid($name,$value,$this->fields[$tag][$name])) return false;
+        }
+        return true;
+    }
+
+    /** Avada's Button preset overrides these local values, including zero padding. */
+    private static function buttonConflict(string $name,array $attrs): bool {
+        if ($name !== 'size') {
+            return ($attrs['size'] ?? '') !== '' && preg_match(self::BUTTON_SIZING,$name) === 1;
+        }
+        foreach ($attrs as $key=>$value) {
+            if ($value !== '' && is_string($key) && preg_match(self::BUTTON_SIZING,$key)) return true;
         }
         return false;
     }
@@ -174,25 +232,35 @@ final class AttributeEditor {
         }
         if (strpbrk($body,'{}') !== false) throw new RuntimeException('Inline expressions are protected.');
         $parent = $t['parent'] === null ? null : $this->tokens[$t['parent']]['tag'];
-        $canBind = in_array($parent,[null,'fusion_builder_column','fusion_builder_column_inner'],true) &&
+        $leaf = in_array($parent,[null,'fusion_builder_column','fusion_builder_column_inner'],true);
+        $canBind = $leaf &&
             isset($this->bindings[$t['tag']]) && $binding === null && $body !== '' && DynamicBindings::canBindPostTitle($t['tag'],$attrs,$body);
-        return [$t['tag'],$attrs,$binding,$canBind,$widths];
+        $typography = $leaf && $binding === null && isset($this->fields[$t['tag']]['text_transform'])
+            && $this->typography_target($t['tag'],$attrs,$body);
+        return [$t['tag'],$attrs,$binding,$canBind,$widths,$typography];
     }
 
     public function inspect(int $offset): array {
-        [$tag,$attrs,$binding,$canBind,$widths] = $this->target($offset);
+        [$tag,$attrs,$binding,$canBind,$widths,$typography] = $this->target($offset);
         $fields = $controls = [];
         foreach ($binding === null ? $this->fields[$tag] : [] as $name=>$control) {
             if (!$widths && $control['kind'] === 'fraction') continue;
+            if (!$typography && $control['native_field'] === 'main_typography') continue;
             $old = $attrs[$name] ?? null;
             if ($old !== null && $old !== '' && !$this->valid($name,$old,$control)) continue;
             $d = $control['schema'];
             if ($old !== null) $fields[] = ['id'=>$name,'value'=>$old,'schema'=>$d];
+            if ($tag === 'fusion_button' && self::buttonConflict($name,$attrs)) continue;
             $row = ['id'=>$name,'op'=>$old === null ? 'add' : 'replace','kind'=>$control['kind'],
                 'native_field'=>$control['native_field'],'conditional'=>!empty($d['conditional_metadata_present'])];
             if ($control['kind'] === 'fraction') $row['values'] = self::WIDTHS;
-            if ($control['kind'] === 'choice') $row['values'] = array_column($d['choices'],'value');
-            if ($control['kind'] === 'number') $row['constraints'] = $d['constraints'];
+            if ($control['native_field'] === 'main_typography') {
+                $row += self::TYPOGRAPHY[$name] + ['constraint_source'=>'preview_policy'];
+            } elseif ($control['kind'] === 'choice') {
+                $row['values'] = array_column($d['choices'],'value');
+            } elseif ($control['kind'] === 'number') {
+                $row['constraints'] = $d['constraints'];
+            }
             $controls[] = $row;
         }
         if ($canBind) $controls[] = ['id'=>'element_content','op'=>'bind','kind'=>'dynamic','values'=>['post_title']];
@@ -202,7 +270,7 @@ final class AttributeEditor {
 
     public function preview(string $hash,array $edits): array {
         if (!array_is_list($edits) || $edits===[] || count($edits)>20) throw new InvalidArgumentException('Supply 1–20 attribute edits.');
-        $changes = $patches = $targets = [];
+        $changes = $patches = $targets = $buttonChanges = [];
         foreach ($edits as $e) {
             if (!is_array($e) || !is_int($e['offset'] ?? null) || !is_string($e['attribute'] ?? null) ||
                 !is_string($e['value'] ?? null) || array_diff(array_keys($e),['op','offset','attribute','value'])) {
@@ -212,7 +280,7 @@ final class AttributeEditor {
             $op = array_key_exists('op',$e) ? $e['op'] : 'replace';
             $name = $e['attribute'];
             $targets[$offset] ??= $this->target($offset);
-            [$tag,$attrs,$binding,$canBind,$widths] = $targets[$offset];
+            [$tag,$attrs,$binding,$canBind,$widths,$typography] = $targets[$offset];
             if ($binding !== null) throw new RuntimeException('Existing dynamic bindings are protected.');
             $old = $attrs[$name] ?? null;
             if ($op === 'bind') {
@@ -221,8 +289,15 @@ final class AttributeEditor {
                 }
                 $patches[] = ['offset'=>$offset,'op'=>'add','attribute'=>'dynamic_params','value'=>DynamicBindings::encodePostTitle()];
             } else {
+                if ($tag === 'fusion_button') {
+                    if (self::buttonConflict($name,($buttonChanges[$offset] ?? []) + $attrs)) {
+                        throw new RuntimeException('Choose either a Button size preset or custom font size, line height and padding. Avada overrides the custom values when a preset is set.');
+                    }
+                    $buttonChanges[$offset][$name] = $e['value'];
+                }
                 $control = $this->fields[$tag][$name] ?? null;
-                if ($control === null || (!$widths && $control['kind'] === 'fraction') || !$this->valid($name,$e['value'],$control)) {
+                if ($control === null || (!$widths && $control['kind'] === 'fraction')
+                    || (!$typography && $control['native_field'] === 'main_typography') || !$this->valid($name,$e['value'],$control)) {
                     throw new RuntimeException('Attribute or value outside the native preview policy.');
                 }
                 if ($old !== null && $old !== '' && !$this->valid($name,$old,$control)) {
