@@ -36,6 +36,7 @@ after_pages="$(wp --path="$root" post list --post_type=page --post_status=any --
 test "$before_pages" = "$after_pages"
 echo "Actual page count unchanged by draft previews."
 MCP_VERIFY_REGISTRY_PAGE=1 wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/registry-page-fixture.php"
+wp --path="$root" eval-file "$GITHUB_WORKSPACE/tests/integration/page-read-guard.php"
 wp --path="$root" eval 'if ( get_option("fusion_options") !== ["responsive"=>"1","mobile_zoom"=>"on","site_width"=>"1200px","unrelated_fixture"=>"keep"] ) { throw new RuntimeException("HTTP preview mutated actual option storage."); }'
 
 

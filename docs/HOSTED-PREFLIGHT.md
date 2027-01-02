@@ -41,3 +41,7 @@ Storage checks include the three participating InnoDB tables and the unique opti
 Before any separately approved rehearsal, independently verify the exact web runtime, effective origins, actual authentication and capability checks, editor session handling, complete package and callback inventory, external generation and a current files-and-database recovery point. Follow the [write gate](WRITE-GATE.md). The local companion remains restricted to loopback. A clean CLI report cannot enable it on a hosted application.
 
 Run `php tests/hosted/preflight.php` for offline target, query bounds, refusal and output checks. These checks use synthetic row sets and do not connect to WordPress or a database.
+
+## Investigate differences
+
+Use the [full licensed inventory](LICENSED-INVENTORY.md) to compare all three component trees and the [static extension inventory](EXTENSION-HOOKS.md) to prioritize additional plugins. Neither check changes the preflight decision. The [shared-cache experiment](testing/CLONE-COMPATIBILITY.md) explains why an independently verified storage view remains necessary even for signed previews.

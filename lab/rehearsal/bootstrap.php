@@ -17,3 +17,8 @@ if (!is_int($pin) || $pin <= 0 || !RehearsalStore::loopback()) {
 // The protected page is pinned for this process, even with no readable grant.
 Quarantine::boot($pin);
 Commands::boot();
+
+// Measure cached standard page results even when the separate writer refuses
+// to initialize. The WordPress 7.2 filter runs after native permission checks.
+require_once __DIR__.'/PageReadGuard.php';
+add_filter('wp_ability_execute_result', [PageReadGuard::class,'filter'], PHP_INT_MAX, 3);

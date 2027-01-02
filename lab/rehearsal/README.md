@@ -47,3 +47,11 @@ Run commands individually. Use revoke to cancel a pending approval. Discovery ma
 - Stop the disposable server before changing the fixed enrollment. Close any outstanding grant, verify the endpoint and storage state, then tear down only the temporary installation and private test artifacts.
 
 The OS user, filesystem, fixed loader and WordPress process are trusted here. A shared account that can modify these files is not an independent approval authority. Power-loss durability, compromised plugins, arbitrary SQL, PHP-FPM, multi-host locking, disaster recovery and persistent caches were outside this test. Hosted use requires a separate operator-controlled trust boundary and deployment review.
+
+## Cached page results
+
+The [shared-cache regression](../../docs/testing/CLONE-COMPATIBILITY.md) showed that signing a cached preview can preserve a discarded edit. On the enrolled local WordPress 7.2 server, the rehearsal loader checks successful standard page inspections, page and attribute previews, Page Options reads and previews, and receipt verification. This affects **all page IDs on that disposable server**. It grants no access. It also runs when an external cache blocks the separate rehearsal endpoint.
+
+The result filter compares the WordPress page, reported content digest where applicable, raw Builder status, Page Options, template and edit lock to one bounded SQL read. Missing or duplicate values, mismatches and query failures withhold the result. An absent metadata key on both sides is allowed. The filter does not evict anything, issue another call or modify a grant. Preserve the evidence and stop on an unverified result.
+
+This check assumes the normal WordPress ability execution path and a trusted single MySQL connection outside any write transaction. Earlier short circuits, transformed metadata, cached full responses, other options, later mutations and arbitrary hooks are outside that assurance. WordPress 6.9 lacks this result hook. The offline comparison tests there exercise the method directly. Neither Beta 2 ZIP includes the check.
