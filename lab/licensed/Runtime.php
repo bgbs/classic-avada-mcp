@@ -9,7 +9,7 @@ use RuntimeException;
 
 /** Private, single-site PHP development server. Loaded only by the companion. */
 final class Runtime {
-    public const VERSION = '0.4.0-beta.2';
+    public const VERSION = '0.4.0-beta.3';
     public const KIND = 'licensed-local-editor-v2';
 
     /** An operator supplies all six values outside the web root. No inferred site or user. */

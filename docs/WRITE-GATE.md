@@ -1,6 +1,6 @@
 # First native persistence milestone — draft pages
 
-Status: the single licensed alpha.9 draft creation passed exact creation-time storage verification. The grant was removed and hosted staging is read-only. Native save changed column serialization and page metadata; the differences are explained but styling/layout caveats remain. Hosted existing-page editing remains closed. The [Beta 2 local companion](../lab/licensed/README.md) requires an independent loopback scope.
+Status: the single licensed alpha.9 draft creation passed exact creation-time storage verification. The grant was removed and hosted staging is read-only. Native save changed column serialization and page metadata; the differences are explained but styling/layout caveats remain. Hosted existing-page editing remains closed. The [local companion](../lab/licensed/README.md) requires an independent loopback scope.
 
 The alpha.5 licensed report proved that native discovery and positive previews work. It did not prove that all native mapping callbacks are storage-side-effect free, or that native save hooks, editor reopening and rollback work. Matching MCP snapshots are not a database-wide audit.
 

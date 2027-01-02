@@ -51,7 +51,25 @@ final class PageOptions {
         if(!class_exists('Fusion_Data_PostMeta') || \Fusion_Data_PostMeta::ROOT!=='_fusion'){return $this->error('Native page metadata API unavailable.');}
         $rows=get_post_meta($id,'_fusion',false);
         if(!is_array($rows)||count($rows)>1||(count($rows)===1&&!is_array($rows[0]))){return $this->error('Duplicate or legacy page metadata; native migration must be reviewed first.');}
-        $meta=$rows[0]??[];
+        return $this->projectState($p,$rows[0]??[],get_page_template_slug($id),(int)get_option('page_for_posts')===$id);
+    }
+
+    /** Rebuild the signed projection from independently checked raw metadata. */
+    public function storedSnapshot(\WP_Post $page,array $raw,bool $blog):?string {
+        $template=$raw['_wp_page_template'][0]??'';
+        if($template==='default'){$template='';}
+        $meta=[];
+        if(isset($raw['_fusion'])){
+            $value=$raw['_fusion'][0];
+            if(!is_string($value)||strlen($value)>1048576){return null;}
+            $meta=@unserialize($value,['allowed_classes'=>false,'max_depth'=>64]);
+            if(!is_array($meta)){return null;}
+        }
+        return $this->projectState($page,$meta,$template,$blog)['snapshot'];
+    }
+
+    private function projectState(\WP_Post $p,array $meta,string $template,bool $blog):array {
+        $id=$p->ID;
         $items=[];
         foreach(self::FIELDS as $key=>$spec){
             $present=array_key_exists($key,$meta);
@@ -62,8 +80,6 @@ final class PageOptions {
                 'value'=>$v,'value_available'=>!$present||$v!==null];
             if($spec[1]==='enum'){$items[$key]['choices']=$spec[2];}
         }
-        $template=get_page_template_slug($id);
-        $blog=(int)get_option('page_for_posts')===$id;
         $snapshot=ChangeReceipt::snapshot('page-options',[$id,$p->post_status,$p->post_modified_gmt,hash('sha256',$p->post_content),$template,$blog,$items]);
         return ['post'=>$p,'items'=>$items,'snapshot'=>$snapshot,'template'=>$template?:'default','blog_page'=>$blog];
     }

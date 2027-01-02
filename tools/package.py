@@ -36,6 +36,7 @@ RUNTIME = [
     "src/Foundation/PageAccess.php",
     "src/Foundation/PageOptions.php",
     "src/Foundation/PagePreview.php",
+    "src/Foundation/PageReadGuard.php",
     "src/Foundation/RegistryInspector.php",
     "src/Foundation/RuntimeContext.php",
     "src/Foundation/SchemaProjection.php",

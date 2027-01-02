@@ -3,7 +3,7 @@
  * Plugin Name:       Classic Avada MCP
  * Plugin URI:        https://github.com/bgbs/classic-avada-mcp
  * Description:       Discover Classic Avada components, preview changes and verify draft plans through the WordPress MCP Adapter. Read-only by default.
- * Version:           0.4.0-beta.2
+ * Version:           0.4.0-beta.3
  * Requires at least: 6.9
  * Requires PHP:      8.1
  * Requires Plugins:  mcp-adapter
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('AVADA_MCP_VERSION', '0.4.0-beta.2');
+define('AVADA_MCP_VERSION', '0.4.0-beta.3');
 define('AVADA_MCP_FILE', __FILE__);
 define('AVADA_MCP_DIR', plugin_dir_path(__FILE__));
 

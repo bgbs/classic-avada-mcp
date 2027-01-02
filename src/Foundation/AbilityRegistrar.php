@@ -350,7 +350,7 @@ final class AbilityRegistrar {
             'input_schema' => $input,
             'output_schema' => ['type' => 'object', 'additionalProperties' => true],
             'permission_callback' => [self::class, 'authorized'],
-            'execute_callback' => $execute,
+            'execute_callback' => PageReadGuard::wrap($name, $execute),
             'meta' => [
                 'public' => false,
                 'show_in_rest' => false,

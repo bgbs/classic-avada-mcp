@@ -4,9 +4,9 @@ This repository-only experiment runs on a **disposable local installation**. Bot
 
 ## Why this is separate
 
-Beta 2 detected stale PHP configuration on workers running OPcache. The Beta 2 editor still requires uncached PHP. This test uses a different approach for one narrowly bounded operation. A fixed process configuration pins a local draft for the lifetime of the server. An external operator grants an exact signed change in a private data file. The server reads that file directly on discovery and submission. A cached PHP definition cannot authorize a save.
+Beta 2 detected stale PHP configuration on workers running OPcache. The local editor still requires uncached PHP. This test uses a different approach for one narrowly bounded operation. A fixed process configuration pins a local draft for the lifetime of the server. An external operator grants an exact signed change in a private data file. The server reads that file directly on discovery and submission. A cached PHP definition cannot authorize a save.
 
-The rehearsal keeps the native editor closed on the selected page, even between approvals. It denies ordinary editor opens, supported form, AJAX, REST, autosave and revision routes, and applies WordPress API protections scoped to that page. It preserves ordinary authorization checks. Native browser editing is a separate [Beta 2 companion](../licensed/README.md) test. Never run both at once.
+The rehearsal keeps the native editor closed on the selected page, even between approvals. It denies ordinary editor opens, supported form, AJAX, REST, autosave and revision routes, and applies WordPress API protections scoped to that page. It preserves ordinary authorization checks. Native browser editing is a separate [local companion](../licensed/README.md) test. Never run both at once.
 
 ## Prepare one private fixture
 
@@ -50,8 +50,6 @@ The OS user, filesystem, fixed loader and WordPress process are trusted here. A 
 
 ## Cached page results
 
-The [shared-cache regression](../../docs/testing/CLONE-COMPATIBILITY.md) showed that signing a cached preview can preserve a discarded edit. On the enrolled local WordPress 7.2 server, the rehearsal loader checks successful standard page inspections, page and attribute previews, Page Options reads and previews, and receipt verification. This affects **all page IDs on that disposable server**. It grants no access. It also runs when an external cache blocks the separate rehearsal endpoint.
+The [shared-cache experiment](../../docs/testing/CLONE-COMPATIBILITY.md) exposed stale results after rollback. Starting with Beta 3 the [standard guard](../../src/Foundation/PageReadGuard.php) checks all seven page abilities in the plugin. No rehearsal loader or result filter is needed for those checks. The guard never grants permission to write. The separate rehearsal still requires an uncached object store, a matching deployment and all its existing controls.
 
-The result filter compares the WordPress page, reported content digest where applicable, raw Builder status, Page Options, template and edit lock to one bounded SQL read. Missing or duplicate values, mismatches and query failures withhold the result. An absent metadata key on both sides is allowed. The filter does not evict anything, issue another call or modify a grant. Preserve the evidence and stop on an unverified result.
-
-This check assumes the normal WordPress ability execution path and a trusted single MySQL connection outside any write transaction. Earlier short circuits, transformed metadata, cached full responses, other options, later mutations and arbitrary hooks are outside that assurance. WordPress 6.9 lacks this result hook. The offline comparison tests there exercise the method directly. Neither Beta 2 ZIP includes the check.
+See the [licensed regression report](../../docs/testing/LICENSED-CACHE-BETA3.md) for the tested scope and limitations.

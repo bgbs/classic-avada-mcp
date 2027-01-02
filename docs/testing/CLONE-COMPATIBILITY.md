@@ -1,6 +1,6 @@
 # Licensed compatibility and shared-cache rollback
 
-**2 January 2027 UTC · Keep hosted editing closed.** A disposable WordPress installation returned an unpublished edit from Redis after MySQL rolled it back. A read-only Beta 2 preview and its receipt verification both accepted those discarded bytes. The [local result check](../../lab/rehearsal/PageReadGuard.php) withheld inconsistent results. The two distributable archives remain unchanged and do not contain this check.
+**2 January 2027 UTC · Keep hosted editing closed.** A disposable WordPress installation returned an unpublished edit from Redis after MySQL rolled it back. A read-only Beta 2 preview and its receipt verification both accepted those discarded bytes. The [local result check](https://github.com/bgbs/classic-avada-mcp/blob/708d4a0e8ece679a28cb131a5031c14cd5bb6d8f/lab/rehearsal/PageReadGuard.php) withheld inconsistent results. The two distributable archives remain unchanged and do not contain this check.
 
 ## What was checked on the designated clone
 

@@ -1,6 +1,6 @@
 # Classic Avada MCP roadmap
 
-**Current milestone — 0.4.0-beta.2** · [Installation and beta limits](../README.md) · [Licensed local results](testing/LICENSED-EDITOR-BETA2.md)
+**Current milestone — 0.4.0-beta.3** · [Installation and beta limits](../README.md) · [Licensed local results](testing/LICENSED-CACHE-BETA3.md)
 
 The [hosted edit rehearsal](testing/HOSTED-EDIT-REHEARSAL.md) and [read-only preflight](HOSTED-PREFLIGHT.md) are repository tools. Hosted editing remains closed.
 
