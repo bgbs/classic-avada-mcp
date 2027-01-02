@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/../src/Avada/LosslessDocument.php';
+require_once __DIR__ . '/../src/Avada/DynamicBindings.php';
 
 use AvadaMcp\Avada\LosslessDocument;
 
@@ -136,4 +137,110 @@ $p = LosslessDocument::parse($unicode, $allowed);
 check($p->serialize() === $unicode && $p->is_editable(), 'Unicode wrapper not preserved.');
 rejected(fn() => $p->preview_attributes($p->hash(), [['offset'=>strpos($unicode, '[fusion_title'), 'attribute'=>'size','value'=>'3']]), 'Unknown Unicode wrapper was not protected.');
 
-echo "Lossless source partition, fixtures, nesting, protected regions, and immutable attribute previews passed.\n";
+// Append at the original byte boundary. A replacement can end exactly there.
+$batch = "🌈 [[fusion_title]]\r\n[fusion_title future = 'keep me' size=2 \t\r\n]Hé[/fusion_title]"
+    . '[fusion_button/][fusion_imageframe]' . "\n[fusion_button  /]";
+$b = LosslessDocument::parse($batch, $allowed, ['fusion_imageframe']);
+$start = strpos($batch, '[fusion_title future');
+$compact = strpos($batch, '[fusion_button/]');
+$add = static fn(int $at, string $name, string $value): array => [
+    'offset' => $at, 'attribute' => $name, 'value' => $value, 'op' => 'add',
+];
+$edits = [
+    $add($compact, 'size', 'small'),
+    $add($start, 'color', 'rgba(10, 20, 30, .5)'),
+    $add(strpos($batch, '[fusion_imageframe]'), 'image_id', '42'),
+    ['op'=>'replace', 'offset'=>$start, 'attribute'=>'size', 'value'=>'4'],
+    $add($compact, 'color', 'var(--awb-color1)'),
+    $add(strpos($batch, '[fusion_button  /]'), 'color', '#abc'),
+];
+$want = "🌈 [[fusion_title]]\r\n[fusion_title future = 'keep me' size=4 color=\"rgba(10, 20, 30, .5)\" \t\r\n]Hé[/fusion_title]"
+    . '[fusion_button size="small" color="var(--awb-color1)"/][fusion_imageframe image_id="42"]'
+    . "\n" . '[fusion_button color="#abc"  /]';
+check($b->preview_attributes($b->hash(), $edits, allowInsert: true) === $want, 'Insertion reordered or normalized surrounding source.');
+check($b->serialize() === $batch, 'Insertions changed the original document.');
+rejected(fn() => $b->preview_attributes($b->hash(), $edits), 'Insertion implicitly enabled.');
+rejected(fn() => $b->preview_attributes(str_repeat('0', 64), $edits, true), 'Stale insertion allowed.');
+foreach ([
+    [['offset'=>$compact, 'attribute'=>'size', 'value'=>'small']],
+    [['offset'=>$compact, 'attribute'=>'size', 'value'=>'small', 'op'=>'replace']],
+    [['offset'=>$start, 'attribute'=>'size', 'value'=>'3', 'op'=>null]],
+    [['offset'=>$start, 'attribute'=>'size', 'value'=>'3', 'op'=>'upsert']],
+    [$add($start, 'size', '3')],
+    [$add($compact, 'size', 'small'), $add($compact, 'size', 'large')],
+    [$add($compact, 'image_id', '42')],
+    [$add(strpos($batch, '[fusion_title]'), 'color', '#abc')],
+    [$add(strpos($batch, '[/fusion_title]'), 'size', '2')],
+] as $bad) {
+    rejected(fn() => $b->preview_attributes($b->hash(), $bad, true), 'Invalid insertion request accepted.');
+}
+foreach (['', '" extra="x', "'", "\0", "x\ny", 'x\\y', '{{post_title}}', '%7Bpost_title%7D', '&#123;foo', '[title]', 'url(bad)'] as $value) {
+    rejected(fn() => $b->preview_attributes($b->hash(), [$add($compact, 'color', $value)], true), 'Unsafe attribute add accepted.');
+}
+foreach ([$pos, $dup, $empty, LosslessDocument::parse('[fusion_title SIZE="2"]H[/fusion_title]', $allowed)] as $bad) {
+    rejected(fn() => $bad->preview_attributes($bad->hash(), [$add(0, 'size', '4')], true), 'Existing or ambiguous attribute accepted.');
+}
+foreach (['[fusion_title positional]', '[fusion_title size="2" SIZE="3"]', "[fusion_title \0]", '[fusion_title size="2]"]'] as $tag) {
+    $bad = LosslessDocument::parse($tag . 'H[/fusion_title]', $allowed);
+    rejected(fn() => $bad->preview_attributes($bad->hash(), [$add(0, 'color', '#fff')], true), 'Insertion on ambiguous tag accepted.');
+}
+$badName = 'size="2" extra';
+$bad = LosslessDocument::parse('[fusion_title]H[/fusion_title]', ['fusion_title'=>[$badName]]);
+rejected(fn() => $bad->preview_attributes($bad->hash(), [$add(0, $badName, 'foo')], true), 'Unsafe schema name accepted.');
+rejected(fn() => $doc->preview_attributes($doc->hash(), [
+    $add(strpos($source, '[fusion_button size="small"]Do not touch'), 'color', '#fff')
+], true), 'Insertion under unknown wrapper accepted.');
+
+// Only the canonical, explicitly approved post-title binding may be inserted.
+$binding = base64_encode('{"element_content":{"data":"post_title","include_context":"no"}}');
+$bind = $add(0, 'dynamic_params', $binding);
+$bindable = [
+    'fusion_title'=>['size', 'dynamic_params'],
+    'fusion_text'=>['dynamic_params'],
+    'fusion_button'=>['dynamic_params'],
+];
+foreach (['fusion_title', 'fusion_text'] as $tag) {
+    $raw = '[' . $tag . ']Fallback[/' . $tag . ']';
+    $d = LosslessDocument::parse($raw, $bindable);
+    $bound = '[' . $tag . ' dynamic_params="' . $binding . '"]Fallback[/' . $tag . ']';
+    check($d->preview_attributes($d->hash(), [$bind], true) === $bound, 'Canonical binding changed original content.');
+    rejected(fn() => $d->preview_attributes($d->hash(), [$bind]), 'Implicit dynamic insertion accepted.');
+    $unapproved = LosslessDocument::parse($raw, $allowed);
+    rejected(fn() => $unapproved->preview_attributes($unapproved->hash(), [$bind], true), 'Binding bypassed attribute allowlist.');
+    foreach (['plain', rtrim($binding, '='), base64_encode('{"element_content":{"data":"post_content"}}')] as $value) {
+        rejected(fn() => $d->preview_attributes($d->hash(), [$add(0, 'dynamic_params', $value)], true), 'Arbitrary binding accepted.');
+    }
+    $existing = LosslessDocument::parse($bound, $bindable);
+    rejected(fn() => $existing->preview_attributes($existing->hash(), [$bind], true), 'Second binding accepted.');
+    rejected(fn() => $existing->preview_attributes($existing->hash(), [
+        ['offset'=>0, 'attribute'=>'dynamic_params', 'value'=>$binding]
+    ], true), 'Existing binding was editable.');
+}
+foreach ([
+    '[fusion_button]Go[/fusion_button]', '[fusion_text /]', '[fusion_text][fusion_title]H[/fusion_title][/fusion_text]',
+    '[fusion_text][/fusion_text]', '[fusion_title title_link="yes"]H[/fusion_title]', '[fusion_text]{{dynamic}}[/fusion_text]',
+] as $raw) {
+    $d = LosslessDocument::parse($raw, $bindable);
+    rejected(fn() => $d->preview_attributes($d->hash(), [$bind], true), 'Binding accepted outside an eligible title or text leaf.');
+}
+$raw = '[fusion_title size=2]Fallback[/fusion_title][fusion_title]Other[/fusion_title]';
+$d = LosslessDocument::parse($raw, $bindable);
+$style = ['offset'=>0, 'attribute'=>'size', 'value'=>'3'];
+foreach ([[$bind, $style], [$style, $bind]] as $bad) {
+    rejected(fn() => $d->preview_attributes($d->hash(), $bad, true), 'Mixed style and binding on a single target.');
+}
+check($d->preview_attributes($d->hash(), [$bind, $add(strpos($raw, '[fusion_title]'), 'size', '3')], true)
+    === '[fusion_title size=2 dynamic_params="' . $binding . '"]Fallback[/fusion_title][fusion_title size="3"]Other[/fusion_title]',
+    'Independent styling and binding changed unrelated bytes.');
+foreach ([
+    '[fusion_title DYNAMIC_PARAMS = "existing"]Fallback[/fusion_title]',
+    '[fusion_text dynamic_data="existing"][fusion_title]Fallback[/fusion_title][/fusion_text]',
+    "[fusion_text id=x\u{200B}dynamic_params=unsafe][fusion_title]Fallback[/fusion_title][/fusion_text]",
+] as $raw) {
+    $d = LosslessDocument::parse($raw, $bindable);
+    rejected(fn() => $d->preview_attributes($d->hash(), [
+        $add(strpos($raw, '[fusion_title'), 'size', '4')
+    ], true), 'Edit in dynamic context accepted.');
+}
+
+echo "Lossless source partition, protected regions, replacements and explicit attribute insertions passed.\n";

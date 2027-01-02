@@ -187,22 +187,23 @@ final class AbilityRegistrar {
             ],'required'=>['family'],'additionalProperties'=>false],
             static fn($input)=>$inventory->listing($input['family'],$input['offset']??0,$input['limit']??25));
 
-        $this->register(self::TOOLS[12], 'Inspect existing element design attributes',
-            'Inspect supported existing attributes on a registered native container, row, column or common design element. Use an original offset from inspect-page. No source rewriting.',
+        $this->register(self::TOOLS[12], 'Inspect element design controls and dynamic bindings',
+            'Use the original byte offset from inspect-page. Returns available design controls, supported operations and protected dynamic binding labels. No binding values are evaluated.',
             ['type'=>'object','properties'=>[
                 'page_id'=>['type'=>'integer','minimum'=>1],
                 'offset'=>['type'=>'integer','minimum'=>0,'maximum'=>2000000],
             ],'required'=>['page_id','offset'],'additionalProperties'=>false],
             static fn($input)=>$elementPreview->inspect($input));
 
-        $this->register(self::TOOLS[13], 'Preview existing element design attribute changes',
-            'Preview a batch of existing native design attribute changes, including supported responsive variants. Validates live schema hints, values and exact byte offsets. No persistence.',
+        $this->register(self::TOOLS[13], 'Preview element styling and dynamic title bindings',
+            'Use controls from inspect-element-attributes. Replace by default, add an absent attribute explicitly, or bind element_content to post_title on a separate eligible element. Signed preview only.',
             ['type'=>'object','properties'=>[
                 'page_id'=>['type'=>'integer','minimum'=>1],
                 'source_hash'=>['type'=>'string','pattern'=>'^[a-f0-9]{64}$'],
                 'edits'=>['type'=>'array','minItems'=>1,'maxItems'=>20,'items'=>[
                     'type'=>'object','properties'=>[
                         'offset'=>['type'=>'integer','minimum'=>0,'maximum'=>2000000],
+                        'op'=>['type'=>'string','enum'=>['replace','add','bind']],
                         'attribute'=>['type'=>'string','pattern'=>'^[a-zA-Z0-9_-]{1,160}$'],
                         'value'=>['type'=>'string','maxLength'=>160],
                     ],'required'=>['offset','attribute','value'],'additionalProperties'=>false],

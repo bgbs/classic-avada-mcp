@@ -18,11 +18,33 @@ final class ElementPreview {
         return ['post'=>$p,'editor'=>new AttributeEditor($p->post_content,$schemas)];
     }
 
+    /** Builder can capture zero-width alignment media queries before the
+     * theme supplies its defaults. Read only the captured numeric symptom.
+     * A healthy or unavailable query never establishes rendered alignment. */
+    private function warning(string $tag,string $name): ?string {
+        if (!defined('FUSION_BUILDER_VERSION') || FUSION_BUILDER_VERSION !== '3.17.3') return null;
+        $fields = ['fusion_title'=>'content_align','fusion_text'=>'content_alignment','fusion_button'=>'alignment'];
+        if (!isset($fields[$tag])) return null;
+        foreach (['medium','small'] as $state) {
+            if ($name !== $fields[$tag].'_'.$state) continue;
+            $query = $GLOBALS[$state.'_media_query'] ?? null;
+            if (is_string($query) && strlen($query) <= 512 && preg_match('/\bmax-width\s*:\s*0px\b/i',$query)) {
+                return 'Builder captured a zero-width media query. Verify alignment at this breakpoint in the browser.';
+            }
+        }
+        return null;
+    }
+
     public function inspect(array $input){
         try{
             $id=(int)$input['page_id'];$s=$this->editor($id);
             if(is_wp_error($s)){return $s;}
-            return ['page_id'=>$id]+$s['editor']->inspect((int)$input['offset']);
+            $r=$s['editor']->inspect((int)$input['offset']);
+            foreach ($r['controls'] as $i=>$control) {
+                $warning=$this->warning($r['element'],$control['id']);
+                if ($warning !== null) $r['controls'][$i]['render_warning']=$warning;
+            }
+            return ['page_id'=>$id]+$r;
         }catch(RuntimeException|InvalidArgumentException $e){return new \WP_Error('avada_mcp_element_preview_failed',$e->getMessage());}
     }
 
@@ -34,6 +56,13 @@ final class ElementPreview {
             unset($r['source']);
             $r['receipt']=ChangeReceipt::issue('page-attributes',$id,$r['before_hash'],$r['after_hash'],$input['edits']);
             $r['preflight']=ChangeReceipt::preflight($s['post']);
+            foreach ($r['changes'] as $change) {
+                $warning=$this->warning($change['element'],$change['attribute']);
+                if ($warning !== null) {
+                    $r['preflight']['render_warnings'][]=['offset'=>$change['offset'],
+                        'attribute'=>$change['attribute'],'message'=>$warning];
+                }
+            }
             return ['page_id'=>$id]+$r;
         }catch(RuntimeException|InvalidArgumentException $e){return new \WP_Error('avada_mcp_element_preview_failed',$e->getMessage());}
     }

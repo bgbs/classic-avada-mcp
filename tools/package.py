@@ -15,6 +15,7 @@ RUNTIME = [
     "LICENSE", "README.md", "composer.json", "avada-mcp.php", "src/Plugin.php",
     "src/Avada/AttributeEditor.php",
     "src/Avada/DraftPlan.php",
+    "src/Avada/DynamicBindings.php",
     "src/Avada/LosslessDocument.php",
     "src/Avada/RichText.php",
     "src/Avada/StructuralEditor.php",

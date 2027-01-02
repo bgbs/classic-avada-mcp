@@ -161,7 +161,8 @@ final class StructuralEditor {
     }
 
     private function valid_text(string $tag,$text):bool {
-        return $this->plain($text)||($tag==='fusion_text'&&RichText::valid($text));
+        return is_string($text)&&strpbrk($text,'{}')===false&&
+            ($this->plain($text)||($tag==='fusion_text'&&RichText::valid($text)));
     }
 
     private function plain($text):bool {
@@ -169,8 +170,8 @@ final class StructuralEditor {
     }
 
     private function unshared(array $token):void {
-        if(preg_match('/(?:^|\s)(?:[a-z0-9_-]*global[a-z0-9_-]*|library_id|template_id|element_id)\s*=/i',$token['attribute_source']??'')){
-            throw new RuntimeException('Shared or reusable element is not supported.');
+        if(LosslessDocument::protected_context($token['attribute_source']??'')){
+            throw new RuntimeException('Shared or dynamic elements are protected.');
         }
     }
 

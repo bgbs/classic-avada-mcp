@@ -78,6 +78,8 @@ foreach([
     str_replace('title_type="text"','title_type="rotating"',$styledSource),
     str_replace('logics=""','logics="encoded-rule"',$styledSource),
     str_replace('logics=""','dynamic_params="opaque-reference"',$styledSource),
+    str_replace('[fusion_builder_container','[fusion_builder_container dynamic_params="opaque"',$styledSource),
+    str_replace('Welcome','{post_title}',$styledSource),
     str_replace('logics=""','unknown_attribute="opaque"',$styledSource),
     str_replace('logics=""','fusion_global="42"',$styledSource),
     str_replace('logics=""','html_attributes="opaque-html"',$styledSource)

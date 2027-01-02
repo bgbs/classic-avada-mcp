@@ -177,11 +177,28 @@ if local_writer or os.environ.get("MCP_DESIGN_FIXTURE") == "1":
     edits = [{"offset": 0, "attribute": "padding_top_small", "value": "15px"}]
     attributes = design_call("inspect-element-attributes", {"page_id": page_id, "offset": 0})
     assert len(attributes["attributes"]) == 2
+    assert any(c["id"] == "margin_bottom_small" and c["op"] == "add" for c in attributes["controls"])
+    body = design_call("inspect-element-attributes", {"page_id": page_id, "offset": text_offset})
+    assert any(c["op"] == "bind" and c["values"] == ["post_title"] for c in body["controls"])
+    heading = next(item for item in index["items"] if item["element"] == "fusion_title")
+    title_controls = design_call("inspect-element-attributes", {"page_id": page_id, "offset": heading["offset"]})
+    warned = [c["id"] for c in title_controls["controls"] if "render_warning" in c]
+    assert warned == ["content_align_small"]
+    edits.extend([
+        {"offset": heading["offset"], "op": "add", "attribute": "content_align_small", "value": "center"},
+        {"offset": 0, "op": "add", "attribute": "margin_bottom_small", "value": "8px"},
+        {"offset": text_offset, "op": "bind", "attribute": "element_content", "value": "post_title"},
+    ])
     preview = design_call("preview-element-attributes", {"page_id": page_id, "source_hash": source_hash, "edits": edits})
     assert not preview["persisted"] and preview["changes"][0]["after"] == "15px"
+    assert [c["op"] for c in preview["changes"]] == ["replace", "add", "add", "bind"]
+    assert "source" not in preview and "dynamic_params" not in str(preview)
     verified = design_call("verify-change-receipt", {"kind": "page-attributes", "page_id": page_id,
         "before_hash": preview["before_hash"], "after_hash": preview["after_hash"], "operations": edits, "receipt": preview["receipt"]})
     assert verified["verified"] and not verified["write_supported"]
+    warnings = preview["preflight"]["render_warnings"]
+    assert [item["attribute"] for item in warnings] == ["content_align_small"]
+    assert warnings == verified["preflight"]["render_warnings"]
     ops = [{"op": "replace_text", "target": text_offset, "text": "<p>Revised text</p>"}]
     preview = design_call("preview-page", {"page_id": page_id, "source_hash": source_hash, "operations": ops})
     assert not preview["persisted"]

@@ -26,17 +26,24 @@ add_action('init',static function(){
 // Synthetic, request-local mapping lifecycle. Not the vendor implementation.
 define('FUSION_BUILDER_VERSION','3.17.3');
 function fusion_builder_map(){}
+// Deliberately unusable small alignment query and usable medium query.
+$GLOBALS['small_media_query']='screen and (max-width: 0px)';
+$GLOBALS['medium_media_query']='screen and (max-width: 1024px)';
 add_action('fusion_builder_before_init',static function(){
     $GLOBALS['all_fusion_builder_elements']=[
-        'fusion_title'=>['name'=>'Title','defaults'=>['title_type'=>'text','size'=>'2','text_color'=>'','margin_top_small'=>'','class'=>''],'params'=>[
+        'fusion_title'=>['name'=>'Title','defaults'=>['title_type'=>'text','size'=>'2','text_color'=>'','margin_top_small'=>'','class'=>'','content_align_medium'=>'','content_align_small'=>''],'params'=>[
             ['param_name'=>'size','type'=>'radio_button_set','default'=>'2','value'=>['1'=>'H1','2'=>'H2','3'=>'H3']],
+            ['param_name'=>'content_align','type'=>'radio_button_set','responsive'=>['state'=>'large'],'value'=>['left'=>'Left','center'=>'Center']],
         ]],
-        'fusion_text'=>['name'=>'Text','defaults'=>['text_color'=>'','id'=>''],'params'=>[]],
+        'fusion_text'=>['name'=>'Text','defaults'=>['text_color'=>'','id'=>''],'params'=>[
+            ['param_name'=>'element_content','type'=>'tinymce','dynamic_data'=>true],
+        ]],
     ];
 });
 add_action('fusion_builder_wp_loaded',static function(){
     $GLOBALS['all_fusion_builder_elements']+= [
-        'fusion_builder_container'=>['name'=>'Container','defaults'=>['type'=>'flex'],'params'=>[
+        'fusion_builder_container'=>['name'=>'Container','defaults'=>['type'=>'flex','margin_bottom_small'=>''],'params'=>[
+            ['param_name'=>'margin','type'=>'dimension','value'=>['margin_bottom'=>''],'responsive'=>['state'=>'large']],
             ['param_name'=>'padding_top','type'=>'textfield','default'=>'20px'],
             ['param_name'=>'padding_top_small','type'=>'textfield','responsive'=>['small']],
         ]],

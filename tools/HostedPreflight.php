@@ -123,7 +123,7 @@ final class HostedPreflight {
     private function runtime(string $wordpress): void {
         $this->check('wordpress', $wordpress === '7.2');
         $this->check('php_cli', PHP_VERSION_ID >= 80100 && PHP_VERSION_ID < 80500);
-        $this->check('classic_plugin', defined('AVADA_MCP_VERSION') && AVADA_MCP_VERSION === '0.4.0-beta.3');
+        $this->check('classic_plugin', defined('AVADA_MCP_VERSION') && AVADA_MCP_VERSION === '0.4.0-beta.4');
         $this->check('builder', defined('FUSION_BUILDER_VERSION') && FUSION_BUILDER_VERSION === '3.17.3');
         $this->check('core', defined('FUSION_CORE_VERSION') && FUSION_CORE_VERSION === '5.17.3');
         $theme = WP_CONTENT_DIR.'/themes/Avada/';

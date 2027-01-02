@@ -314,12 +314,15 @@ final class LosslessDocument {
      */
     private function attributes(array $token): array {
         $s = $token['attribute_source'];
+        if (str_contains($token['raw'], "\0")) {
+            throw new RuntimeException('Cannot edit a tag containing a null byte.');
+        }
         $n = strlen($s);
         $i = 0;
         $out = [];
         $pattern = "~\\G\\s+([A-Za-z0-9_-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s'\"=<>\\x60]+))~";
         while ($i < $n) {
-            if (trim(substr($s, $i)) === '') {
+            if (strspn($s, " \t\r\n\v\f", $i) === $n - $i) {
                 break;
             }
             if (!preg_match($pattern, $s, $m, PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL, $i)) {
@@ -344,6 +347,14 @@ final class LosslessDocument {
         return $out;
     }
 
+    /** WordPress treats these Unicode spaces as attribute separators. */
+    public static function protected_context(string $raw, bool $inspectBinding = false): bool {
+        $raw = str_replace(["\xc2\xa0", "\xe2\x80\x8b"], ' ', $raw);
+        return strpbrk($raw,'{}') !== false ||
+            preg_match('/(?:^|\s)(?:[a-z0-9_-]*global[a-z0-9_-]*|library_id|template_id|element_id)\s*=/i',$raw) ||
+            (!$inspectBinding && preg_match('/(?:^|\s)(?:dynamic_params|dynamic_data)\s*=/i',$raw));
+    }
+
     /** Read exact attribute value spans on an approved original token. */
     public function attribute_spans(int $offset):array {
         if(!$this->is_editable()){throw new RuntimeException('Ambiguous document.');}
@@ -355,54 +366,106 @@ final class LosslessDocument {
         throw new RuntimeException('Unapproved element offset.');
     }
 
+    /** Only static design literals or the one reviewed native binding. */
+    private function validate_addition(int $index, array $spans, string $name, string $value): void {
+        if ($name === 'dynamic_params') {
+            $token = $this->tokens[$index];
+            if ($token['kind'] !== 'open' || $token['pair'] !== $index + 2 ||
+                $this->tokens[$index + 1]['kind'] !== 'raw' || $value !== DynamicBindings::encodePostTitle()) {
+                throw new InvalidArgumentException('Unsupported dynamic binding.');
+            }
+            $attrs = [];
+            foreach ($spans as $key => $span) {
+                $attrs[$key] = substr($this->source, $span['start'], $span['end'] - $span['start']);
+            }
+            if (!DynamicBindings::canBindPostTitle($token['tag'], $attrs, $this->tokens[$index + 1]['raw'])) {
+                throw new RuntimeException('Element cannot safely accept a dynamic binding.');
+            }
+            return;
+        }
+        if (!preg_match('/^(?:[a-z0-9_.-]+%?|#[a-f0-9]{3,8}|var\(--awb-color[0-9]{1,4}\)|rgba?\([0-9., ]+\))$/iD', $value)) {
+            throw new InvalidArgumentException('Unsupported inserted attribute literal.');
+        }
+    }
+
     /**
-     * Preview a batch of existing-attribute value replacements against the
-     * original document hash. No insertion, deletion, normalization or save.
-     * Duplicate and overlapping ranges are rejected. Result is a new string;
-     * the original instance remains immutable.
+     * Replace existing values by default. Only an explicit add with insertion
+     * enabled may append an absent, approved attribute. The caller validates
+     * design values against the native schema. All offsets refer to the same
+     * original source, which remains immutable.
      *
-     * @param list<array{offset:int,attribute:string,value:string}> $edits
+     * @param list<array{offset:int,attribute:string,value:string,op?:'replace'|'add'}> $edits
      */
-    public function preview_attributes(string $expected_hash, array $edits): string {
-        if (!hash_equals($this->hash(), $expected_hash)) {
+    public function preview_attributes(string $hash, array $edits, bool $allowInsert = false): string {
+        if (!hash_equals($this->hash(), $hash)) {
             throw new RuntimeException('Stale source hash.');
         }
         if (!$this->is_editable()) {
             throw new RuntimeException('Ambiguous document; edits are disabled.');
         }
-        if (count($edits) > 100) {
-            throw new InvalidArgumentException('Too many edits.');
+        if (!array_is_list($edits) || count($edits) > 100) {
+            throw new InvalidArgumentException('Supply a list of at most 100 edits.');
         }
         $by_offset = [];
-        foreach ($this->tokens as $token) {
+        foreach ($this->tokens as $index => $token) {
             if (($token['targetable'] ?? false) && in_array($token['kind'], ['open', 'single'], true)) {
-                $by_offset[$token['start']] = $token;
+                $by_offset[$token['start']] = $index;
             }
         }
         $patches = [];
-        $seen = [];
+        $insertions = [];
+        $original = [];
+        $expected = [];
         foreach ($edits as $edit) {
             if (!is_array($edit) || !is_int($edit['offset'] ?? null) ||
-                !is_string($edit['attribute'] ?? null) || !is_string($edit['value'] ?? null)) {
+                !is_string($edit['attribute'] ?? null) || !is_string($edit['value'] ?? null) ||
+                array_diff(array_keys($edit), ['offset', 'attribute', 'value', 'op'])) {
                 throw new InvalidArgumentException('Invalid edit shape.');
             }
-            $token = $by_offset[$edit['offset']] ?? null;
+            $op = array_key_exists('op', $edit) ? $edit['op'] : 'replace';
+            if ($op !== 'replace' && !($allowInsert && $op === 'add')) {
+                throw new InvalidArgumentException('Unsupported attribute operation.');
+            }
+            $index = $by_offset[$edit['offset']] ?? null;
             $name = $edit['attribute'];
             $value = $edit['value'];
-            if ($token === null || !in_array($name, $this->editable[$token['tag']], true)) {
+            if ($index === null || !preg_match('/^[a-z0-9_-]+$/D', $name) ||
+                !in_array($name, $this->editable[$this->tokens[$index]['tag']], true) ||
+                $name === 'dynamic_data' || ($name === 'dynamic_params' && $op !== 'add')) {
                 throw new RuntimeException('Tag or attribute is not approved for editing.');
             }
             if (strlen($value) > 4096 || preg_match('//u', $value) !== 1 ||
-                preg_match('/[\x00-\x1F\x7F]/', $value) || strpbrk($value, "[]\\<>") !== false) {
+                preg_match('/[\x00-\x1F\x7F]|%[0-9a-f]{2}/i', $value) || strpbrk($value, "[]\\<>{}&") !== false) {
                 throw new InvalidArgumentException('Unsupported attribute encoding.');
             }
-            $key = $edit['offset'] . ':' . $name;
-            if (isset($seen[$key])) {
+            if (isset($expected[$index][$name])) {
                 throw new RuntimeException('Duplicate edit.');
             }
-            $seen[$key] = true;
-            $attrs = $this->attributes($token);
-            $span = $attrs[$name] ?? null;
+            if (isset($expected[$index]['dynamic_params']) || ($name === 'dynamic_params' && isset($expected[$index]))) {
+                throw new RuntimeException('A binding must be the only edit to its element.');
+            }
+            $expected[$index][$name] = $value;
+            $token = $this->tokens[$index];
+            if (!isset($original[$index])) {
+                for ($cur = $index; $cur !== null; $cur = $this->tokens[$cur]['parent']) {
+                    if (self::protected_context($this->tokens[$cur]['attribute_source'])) {
+                        throw new RuntimeException('Shared or dynamic attributes are protected.');
+                    }
+                }
+                $original[$index] = $this->attributes($token);
+            }
+            $span = $original[$index][$name] ?? null;
+            if ($op === 'add') {
+                if ($span !== null) {
+                    throw new RuntimeException('Attribute already exists.');
+                }
+                $this->validate_addition($index, $original[$index], $name, $value);
+                // One zero-width patch per tag preserves request order and all
+                // original trailing spaces, line breaks and self-closing syntax.
+                $at = $token['attribute_start'] + strlen(rtrim($token['attribute_source'], " \t\r\n\v\f"));
+                $insertions[$at] = ($insertions[$at] ?? '') . ' ' . $name . '="' . $value . '"';
+                continue;
+            }
             if ($span === null) {
                 throw new RuntimeException('Attribute must already exist.');
             }
@@ -414,6 +477,9 @@ final class LosslessDocument {
             $patches[] = $span + ['value' => $value];
         }
 
+        foreach ($insertions as $at => $addition) {
+            $patches[] = ['start' => $at, 'end' => $at, 'value' => $addition];
+        }
         usort($patches, static fn(array $a, array $b): int => $b['start'] <=> $a['start']);
         $result = $this->source;
         $previous_start = strlen($result) + 1;
@@ -426,8 +492,22 @@ final class LosslessDocument {
         }
         // Reparse before returning a preview. Never normalize or repair source.
         $reparsed = self::parse($result, $this->editable, array_keys($this->standalone));
-        if (!$reparsed->is_editable() || $reparsed->serialize() !== $result) {
+        if (!$reparsed->is_editable() || $reparsed->serialize() !== $result || count($this->tokens) !== count($reparsed->tokens)) {
             throw new RuntimeException('Proposed edit is not structurally safe.');
+        }
+        foreach ($expected as $index => $values) {
+            $token = $reparsed->tokens[$index];
+            if (!($token['targetable'] ?? false) || $token['tag'] !== $this->tokens[$index]['tag'] ||
+                $token['kind'] !== $this->tokens[$index]['kind']) {
+                throw new RuntimeException('Proposed edit changed the target element.');
+            }
+            $attrs = $reparsed->attributes($token);
+            foreach ($values as $name => $value) {
+                $span = $attrs[$name] ?? null;
+                if ($span === null || substr($result, $span['start'], $span['end'] - $span['start']) !== $value) {
+                    throw new RuntimeException('Proposed attribute did not round trip.');
+                }
+            }
         }
         return $result;
     }

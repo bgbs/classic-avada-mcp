@@ -1,6 +1,6 @@
 # Development notes
 
-For the 0.4.0-beta.3 package, use the [current installation guide](../README.md) and [licensed test report](testing/LICENSED-CACHE-BETA3.md). The [local editor](../lab/licensed/README.md) is a separate build. The standard ZIP excludes it.
+For the 0.4.0-beta.4 package, use the [current installation guide](../README.md) and [licensed test report](testing/LICENSED-AVADA-BETA4.md). The [local editor](../lab/licensed/README.md) is a separate build. The standard ZIP excludes it.
 
 ## Historical alpha.8 notes on local draft creation
 

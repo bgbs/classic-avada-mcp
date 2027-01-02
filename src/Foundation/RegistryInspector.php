@@ -362,6 +362,14 @@ final class RegistryInspector {
             $row = $this->field($param['param_name'] ?? '', $param, 'heading');
             if ($row !== null) {
                 $details=SchemaProjection::field($row['id'],$param);
+                // A known storage format for just this native body control.
+                // Never call the provider or enumerate custom field definitions.
+                if(in_array($element,['fusion_title','fusion_text'],true)&&$row['id']==='element_content'&&
+                    defined('FUSION_BUILDER_VERSION')&&FUSION_BUILDER_VERSION==='3.17.3'&&
+                    $row['type']==='tinymce'&&($param['dynamic_data']??null)===true&&
+                    !array_key_exists('dynamic_options',$param)){
+                    $details['post_title_binding_supported']=true;
+                }
                 if($margin_placeholder){
                     $details['projection_source']='reviewed_margin_placeholder';
                     $details['editor_expansion_required']=true;
